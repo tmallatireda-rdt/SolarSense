@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SolarSense – Wokwi + database guide</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 14mm; }
+  :root { --ink:#17201d; --muted:#5d6b66; --line:#cfd8d4; --acc:#0f7a55; --soft:#eef4f1; --warn:#a85d00; }
+  * { box-sizing: border-box; }
+  body { font: 10pt/1.45 "Noto Sans", "DejaVu Sans", Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 2px; }
+  h2 { font-size: 13pt; margin: 15px 0 7px; padding-bottom: 3px; border-bottom: 2px solid var(--acc); color: #0c3d2c; break-after: avoid; }
+  h3 { font-size: 10.8pt; margin: 10px 0 4px; color: #0c3d2c; break-after: avoid; }
+  p { margin: 4px 0 6px; }
+  .sub { color: var(--muted); font-size: 9.6pt; }
+  .head { border-left: 6px solid var(--acc); padding: 2px 0 2px 14px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 8px; font-size: 9.1pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 3.5px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.6pt; background: #f2f5f4; padding: 0 3px; border-radius: 3px; }
+  pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.4pt; background: #f5f7f6; border: 1px solid var(--line);
+        border-left: 4px solid var(--acc); border-radius: 4px; padding: 6px 9px; margin: 4px 0 8px; white-space: pre-wrap; break-inside: avoid; }
+  pre .c { color: #6b7a74; }
+  ol, ul { margin: 4px 0 8px; padding-left: 20px; } li { margin: 3px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: #fbfcfc; break-inside: avoid; margin: 6px 0 8px; }
+  .box b.t { color: #0c3d2c; }
+  .note { border-left: 4px solid var(--warn); background: #fff8ee; padding: 5px 10px; margin: 6px 0 8px; break-inside: avoid; }
+  .step { display:inline-block; background: var(--acc); color:#fff; border-radius: 10px; padding: 0 8px; font-size: 9pt; margin-right: 4px; }
+  figure { margin: 6px 0 4px; break-inside: avoid; }
+  figcaption { font-size: 8.6pt; color: var(--muted); }
+  svg text { font-family: "Noto Sans", "DejaVu Sans", Arial, sans-serif; }
+  .pb { break-before: page; }
+  .toc td { border: none; padding: 1px 6px; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>SolarSense – Wokwi simulation connected to the database</h1>
+  <div class="sub">Step-by-step guide with every command · PFM IoT · Groupe 5 · FSSM Marrakech 2026/2027 · version of 28/11/2026</div>
+</div>
+
+<p>This guide runs the <b>real ESP32 firmware</b> on a simulated board in <b>wokwi.com</b> and connects it to the <b>full processing chain on the PC</b>: our Mosquitto broker, the Node-RED rules, the <b>InfluxDB</b> database, the AI (laptop webcam) and the dashboard. Everything that happens in Wokwi ends up in the database, exactly as with the real board.</p>
+
+<h2>0. How the pieces connect</h2>
+<figure>
+<svg viewBox="0 0 760 250" width="100%">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3d4a45"/></marker></defs>
+  <!-- internet -->
+  <rect x="8" y="10" width="232" height="230" rx="10" fill="#f3f6fb" stroke="#9db1cf" stroke-dasharray="5 4"/>
+  <text x="124" y="30" text-anchor="middle" font-size="11" fill="#4b5f80" font-weight="700">INTERNET</text>
+  <rect x="28" y="44" width="192" height="70" rx="8" fill="#fff" stroke="#3b6fb6" stroke-width="1.6"/>
+  <text x="124" y="66" text-anchor="middle" font-size="12.5" font-weight="700">wokwi.com</text>
+  <text x="124" y="83" text-anchor="middle" font-size="9.5" fill="#5d6b66">simulated ESP32 + HC-SR04, servo,</text>
+  <text x="124" y="97" text-anchor="middle" font-size="9.5" fill="#5d6b66">LEDs, buzzer, LDR (our firmware)</text>
+  <rect x="28" y="158" width="192" height="62" rx="8" fill="#fff" stroke="#3b6fb6" stroke-width="1.6"/>
+  <text x="124" y="181" text-anchor="middle" font-size="12" font-weight="700">broker.hivemq.com</text>
+  <text x="124" y="198" text-anchor="middle" font-size="9.5" fill="#5d6b66">public MQTT · root solarsense-g5</text>
+  <line x1="110" y1="114" x2="110" y2="156" stroke="#3d4a45" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="140" y1="156" x2="140" y2="116" stroke="#3d4a45" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="104" y="140" text-anchor="end" font-size="8.5" fill="#3d4a45">radar, event</text>
+  <text x="146" y="140" font-size="8.5" fill="#3d4a45">alert, cmd, vision</text>
+  <!-- PC -->
+  <rect x="262" y="10" width="490" height="230" rx="10" fill="#f2f8f5" stroke="#8cc0a8" stroke-dasharray="5 4"/>
+  <text x="507" y="30" text-anchor="middle" font-size="11" fill="#0c3d2c" font-weight="700">YOUR PC</text>
+  <rect x="280" y="158" width="128" height="62" rx="8" fill="#fff" stroke="#c98a12" stroke-width="1.6"/>
+  <text x="344" y="181" text-anchor="middle" font-size="11.5" font-weight="700">wokwi_bridge.py</text>
+  <text x="344" y="198" text-anchor="middle" font-size="9" fill="#5d6b66">copies the messages</text>
+  <text x="344" y="210" text-anchor="middle" font-size="9" fill="#5d6b66">both ways</text>
+  <rect x="440" y="158" width="128" height="62" rx="8" fill="#fff" stroke="#0f7a55" stroke-width="1.6"/>
+  <text x="504" y="181" text-anchor="middle" font-size="11.5" font-weight="700">Mosquitto</text>
+  <text x="504" y="198" text-anchor="middle" font-size="9" fill="#5d6b66">Docker · passwords + ACL</text>
+  <text x="504" y="210" text-anchor="middle" font-size="9" fill="#5d6b66">root solarsense</text>
+  <rect x="600" y="158" width="136" height="62" rx="8" fill="#fff" stroke="#0f7a55" stroke-width="1.6"/>
+  <text x="668" y="181" text-anchor="middle" font-size="11.5" font-weight="700">Node-RED :1880</text>
+  <text x="668" y="198" text-anchor="middle" font-size="9" fill="#5d6b66">rules (alarm decision)</text>
+  <text x="668" y="210" text-anchor="middle" font-size="9" fill="#5d6b66">+ writes history</text>
+  <rect x="600" y="44" width="136" height="70" rx="8" fill="#fff" stroke="#7a4ab0" stroke-width="1.6"/>
+  <text x="668" y="68" text-anchor="middle" font-size="11.5" font-weight="700">InfluxDB :8086</text>
+  <text x="668" y="85" text-anchor="middle" font-size="9" fill="#5d6b66">time-series database</text>
+  <text x="668" y="98" text-anchor="middle" font-size="9" fill="#5d6b66">bucket "radar"</text>
+  <rect x="380" y="44" width="188" height="70" rx="8" fill="#fff" stroke="#c2364a" stroke-width="1.6"/>
+  <text x="474" y="66" text-anchor="middle" font-size="11.5" font-weight="700">vision_service.py :5000</text>
+  <text x="474" y="83" text-anchor="middle" font-size="9" fill="#5d6b66">webcam → YOLO + faces/EfficientNet</text>
+  <text x="474" y="97" text-anchor="middle" font-size="9" fill="#5d6b66">+ web dashboard</text>
+  <g stroke="#3d4a45" stroke-width="1.8" fill="none">
+    <line x1="222" y1="182" x2="278" y2="182" marker-end="url(#a)"/>
+    <line x1="278" y1="200" x2="224" y2="200" marker-end="url(#a)"/>
+    <line x1="408" y1="182" x2="438" y2="182" marker-end="url(#a)"/>
+    <line x1="438" y1="200" x2="410" y2="200" marker-end="url(#a)"/>
+    <line x1="568" y1="189" x2="598" y2="189" marker-end="url(#a)"/>
+    <line x1="598" y1="198" x2="570" y2="198"/>
+    <line x1="668" y1="158" x2="668" y2="116" marker-end="url(#a)"/>
+    <line x1="490" y1="156" x2="490" y2="116" marker-end="url(#a)"/>
+    <line x1="460" y1="116" x2="460" y2="156" marker-end="url(#a)"/>
+    <line x1="598" y1="80" x2="570" y2="80" marker-end="url(#a)"/>
+  </g>
+  <text x="584" y="72" text-anchor="middle" font-size="8" fill="#3d4a45">history</text>
+</svg>
+<figcaption>Figure 1 – Wokwi can only reach the internet, so the simulated ESP32 talks to the public broker. The bridge copies <code>radar</code> and <code>event</code> into our Mosquitto, and sends <code>alert</code>, <code>cmd</code> and <code>vision</code> back to Wokwi. From Mosquitto on, the chain is identical to the real board: Node-RED decides and stores into InfluxDB; the AI and the dashboard run on the PC.</figcaption>
+</figure>
+
+<table class="toc">
+  <tr><td><span class="step">1</span> Install once (new PC only)</td><td><span class="step">4</span> Test scenario</td></tr>
+  <tr><td><span class="step">2</span> The turret on wokwi.com</td><td><span class="step">5</span> See the data in the database</td></tr>
+  <tr><td><span class="step">3</span> Start the PC side (one command)</td><td><span class="step">6</span> Stop · other modes · troubleshooting</td></tr>
+</table>
+
+<h2><span class="step">1</span> Install once</h2>
+<p><b>On Reda's laptop everything is already installed</b> (Docker stack, Python <code>.venv</code>, AI models): skip to step 2. On a new Linux PC (Ubuntu), from the project folder:</p>
+<pre><span class="c"># 1. tools</span>
+sudo apt install -y docker.io docker-compose-v2 python3-venv
+sudo usermod -aG docker $USER            <span class="c"># then log out and back in</span>
+<span class="c"># 2. Python environment (CPU version of PyTorch first, it is much smaller)</span>
+python3 -m venv .venv
+.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -r requirements.txt
+<span class="c"># 3+4. database stack: creates server/.env (random passwords) + TLS certificate if missing,</span>
+<span class="c">#      then Mosquitto + Node-RED + InfluxDB. server/.env is secret – never on GitHub</span>
+server/setup.sh
+<span class="c"># 5. face models for the AI (38 MB, git-ignored)</span>
+cd vision/models
+wget https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+wget https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+cd ../..</pre>
+<p class="sub">YOLOv8n (<code>vision/yolov8n.pt</code>) and EfficientNet-B0 download themselves the first time they are used (internet needed once).</p>
+
+<h2><span class="step">2</span> The turret on wokwi.com</h2>
+<ol>
+  <li>Open <b>https://wokwi.com</b> → sign in (free, lets you save) → <b>New Project</b> → <b>ESP32</b>.</li>
+  <li><b>sketch.ino</b> tab: select all (Ctrl+A), delete, paste the whole file <code>firmware/solarsense_turret/solarsense_turret.ino</code>.</li>
+  <li><b>diagram.json</b> tab: select all, delete, paste <code>firmware/solarsense_turret/diagram.json</code>. The circuit of figure 2 appears.</li>
+  <li><b>Library Manager</b> tab → <b>+</b> → add <code>PubSubClient</code>, <code>ArduinoJson</code> and <code>ESP32Servo</code>.</li>
+  <li><b>Save</b> the project. <i>Don't press ▶ yet</i> – start the PC side first (step 3), so the database sees the calibration.</li>
+</ol>
+<p class="sub">Do not change anything in the sketch: by default it uses the Wi-Fi <code>Wokwi-GUEST</code>, the public broker <code>broker.hivemq.com:1883</code> and the topic root <code>solarsense-g5</code>, which is what the bridge expects.</p>
+
+<h3>Wiring of the simulated turret (already in diagram.json)</h3>
+<figure>
+<svg viewBox="0 0 760 375" width="100%">
+  <!-- ESP32 -->
+  <rect x="300" y="35" width="160" height="330" rx="10" fill="#1f2a37" stroke="#111"/>
+  <text x="380" y="58" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">ESP32 DevKit</text>
+  <rect x="392" y="335" width="56" height="22" rx="3" fill="#8a97a6"/><text x="420" y="350" text-anchor="middle" font-size="9" fill="#1f2a37">USB</text>
+  <g font-size="11" fill="#e8eef5">
+    <text x="306" y="74">3V3</text><text x="306" y="104">GND</text><text x="306" y="134">GPIO 34</text>
+    <text x="306" y="204">GPIO 25</text><text x="306" y="264">GPIO 26</text><text x="306" y="324" fill="#e8eef5">GPIO 27</text>
+    <text x="454" y="74" text-anchor="end">5V</text><text x="454" y="104" text-anchor="end">GND</text>
+    <text x="454" y="154" text-anchor="end">GPIO 5</text><text x="454" y="184" text-anchor="end">GPIO 18</text>
+    <text x="454" y="264" text-anchor="end">GPIO 13</text>
+  </g>
+  <!-- left components -->
+  <rect x="25" y="45" width="175" height="100" rx="6" fill="#fff" stroke="#3b6fb6" stroke-width="1.5"/>
+  <text x="35" y="64" font-size="12" font-weight="700">LDR module</text>
+  <text x="35" y="79" font-size="9.5" fill="#5d6b66">(photoresistor sensor)</text>
+  <text x="192" y="74" text-anchor="end" font-size="10.5">VCC</text><text x="192" y="104" text-anchor="end" font-size="10.5">GND</text><text x="192" y="134" text-anchor="end" font-size="10.5">AO</text>
+  <rect x="25" y="178" width="175" height="46" rx="6" fill="#fff" stroke="#7a4ab0" stroke-width="1.5"/>
+  <text x="35" y="198" font-size="12" font-weight="700">Buzzer</text><text x="35" y="214" font-size="9.5" fill="#5d6b66">pin 1 (−) → GND</text>
+  <text x="192" y="204" text-anchor="end" font-size="10.5">pin 2 (+)</text>
+  <rect x="25" y="240" width="175" height="46" rx="6" fill="#fff" stroke="#c2364a" stroke-width="1.5"/>
+  <text x="35" y="260" font-size="12" font-weight="700">Red LED "ALARM"</text><text x="35" y="276" font-size="9.5" fill="#5d6b66">cathode → GND</text>
+  <rect x="25" y="300" width="175" height="46" rx="6" fill="#fff" stroke="#2e9e4f" stroke-width="1.5"/>
+  <text x="35" y="320" font-size="12" font-weight="700">Green LED "ARMED"</text><text x="35" y="336" font-size="9.5" fill="#5d6b66">cathode → GND</text>
+  <!-- resistors -->
+  <g stroke="#555" fill="#f3e2b3"><rect x="232" y="263" width="34" height="13" rx="3"/><rect x="232" y="323" width="34" height="13" rx="3"/></g>
+  <text x="249" y="256" text-anchor="middle" font-size="9">220 Ω</text><text x="249" y="316" text-anchor="middle" font-size="9">220 Ω</text>
+  <!-- left wires -->
+  <g stroke-width="2.4" fill="none">
+    <line x1="200" y1="70" x2="300" y2="70" stroke="#d62828"/>
+    <line x1="200" y1="100" x2="300" y2="100" stroke="#222"/>
+    <line x1="200" y1="130" x2="300" y2="130" stroke="#2f6fd6"/>
+    <line x1="200" y1="200" x2="300" y2="200" stroke="#8b3fd1"/>
+    <line x1="200" y1="270" x2="232" y2="270" stroke="#d62828"/><line x1="266" y1="270" x2="300" y2="270" stroke="#d62828"/>
+    <line x1="200" y1="330" x2="232" y2="330" stroke="#2e9e4f"/><line x1="266" y1="330" x2="300" y2="330" stroke="#2e9e4f"/>
+  </g>
+  <!-- right components -->
+  <rect x="560" y="45" width="180" height="155" rx="6" fill="#fff" stroke="#0f7a55" stroke-width="1.5"/>
+  <text x="652" y="128" text-anchor="middle" font-size="12" font-weight="700">HC-SR04</text>
+  <text x="652" y="144" text-anchor="middle" font-size="9.5" fill="#5d6b66">ultrasonic distance</text>
+  <text x="568" y="74" font-size="10.5">VCC</text><text x="568" y="104" font-size="10.5">GND</text><text x="568" y="154" font-size="10.5">TRIG</text><text x="568" y="184" font-size="10.5">ECHO</text>
+  <rect x="560" y="230" width="180" height="85" rx="6" fill="#fff" stroke="#c98a12" stroke-width="1.5"/>
+  <text x="652" y="282" text-anchor="middle" font-size="12" font-weight="700">Servo (MG90S)</text>
+  <text x="652" y="298" text-anchor="middle" font-size="9.5" fill="#5d6b66">V+ → 5V · GND → GND</text>
+  <text x="568" y="264" font-size="10.5">PWM</text>
+  <g stroke-width="2.4" fill="none">
+    <line x1="460" y1="70" x2="560" y2="70" stroke="#d62828"/>
+    <line x1="460" y1="100" x2="560" y2="100" stroke="#222"/>
+    <line x1="460" y1="150" x2="560" y2="150" stroke="#f08c00"/>
+    <line x1="460" y1="180" x2="560" y2="180" stroke="#e0b800"/>
+    <line x1="460" y1="260" x2="560" y2="260" stroke="#f08c00"/>
+  </g>
+</svg>
+<figcaption>Figure 2 – The Wokwi circuit (<code>diagram.json</code>). All grounds (GND) are common. On the real board, the servo is powered by a separate 5 V 2 A supply with a common ground, and the HC-SR04<b>P</b> (3.3 V version) is used.</figcaption>
+</figure>
+
+<table>
+  <tr><th style="width:24%">Component</th><th style="width:16%">Pin</th><th style="width:16%">ESP32</th><th>Role</th></tr>
+  <tr><td rowspan="4">HC-SR04 (ultrasonic)</td><td>VCC / GND</td><td>5V / GND</td><td>power</td></tr>
+  <tr><td>TRIG</td><td>GPIO 5</td><td>10 µs pulse starts a measurement</td></tr>
+  <tr><td>ECHO</td><td>GPIO 18</td><td>pulse length = distance (cm = µs × 0.0343 / 2)</td></tr>
+  <tr><td colspan="3" class="sub">In Wokwi: click it → slider = distance of the "object" (2–400 cm)</td></tr>
+  <tr><td>Servo</td><td>PWM / V+ / GND</td><td>GPIO 13 / 5V / GND</td><td>rotates the turret 15°→165°</td></tr>
+  <tr><td>Red LED "ALARM" + 220 Ω</td><td>A (anode)</td><td>GPIO 26</td><td>solid = locked on a target · blinking = alarm</td></tr>
+  <tr><td>Green LED "ARMED" + 220 Ω</td><td>A (anode)</td><td>GPIO 27</td><td>on = armed and patrolling</td></tr>
+  <tr><td>Buzzer</td><td>2 (+) / 1 (−)</td><td>GPIO 25 / GND</td><td>sounds during an alarm</td></tr>
+  <tr><td>LDR module</td><td>AO / VCC / GND</td><td>GPIO 34 / 3V3 / GND</td><td>light level; &lt; 30 % = night mode (camera flash)</td></tr>
+</table>
+
+<h2><span class="step">3</span> Start the PC side – one command</h2>
+<p>Open a terminal in the project folder:</p>
+<pre>cd ~/Documents/9raya/iot/projects
+./run_wokwi.sh</pre>
+<p>It does three things and then shows the bridge messages live:</p>
+<table>
+  <tr><th style="width:5%">#</th><th style="width:40%">What starts</th><th>Why</th></tr>
+  <tr><td>1</td><td>Docker: <b>Mosquitto</b>, <b>InfluxDB</b>, <b>Node-RED</b></td><td>our broker, the database and the rules (stays running after Ctrl+C)</td></tr>
+  <tr><td>2</td><td><code>sim/wokwi_bridge.py</code></td><td>connects the public broker (Wokwi) to our Mosquitto</td></tr>
+  <tr><td>3</td><td><code>vision/vision_service.py --source 0</code></td><td>laptop webcam → AI → results on MQTT; dashboard on port 5000</td></tr>
+</table>
+<p>Expected output:</p>
+<pre>1/3 Starting Mosquitto + InfluxDB + Node-RED (Docker)…
+2/3 Starting the Wokwi bridge (log: sim/logs/bridge.log)…
+3/3 Starting camera + AI + dashboard (log: sim/logs/vision.log)…
+Dashboard : http://localhost:5000   (login: DASH_USER / DASH_PASS in server/.env)
+Node-RED  : http://localhost:1880   InfluxDB : http://localhost:8086
+[local ] connected to localhost:1883 as nodered (Success)
+[public] connected to broker.hivemq.com:1883 (Success)</pre>
+<p><b>Now press ▶ in Wokwi.</b> The first build takes about 1 minute. Then the Wokwi serial monitor shows:</p>
+<pre>SolarSense turret starting – building reference map
+Wi-Fi: connecting to Wokwi-GUEST... Wi-Fi OK, IP 10.10.0.x
+MQTT connected to broker.hivemq.com:1883 (root "solarsense-g5")
+Reference map ready – patrolling</pre>
+<p>…and the terminal starts printing <code>Wokwi → DB  radar: {"angle":69,"dist":400,"mode":"patrol",…}</code>. Open <b>http://localhost:5000</b>: the radar follows the Wokwi servo and the video panel shows your webcam.</p>
+
+<div class="grid2">
+<div class="box"><b class="t">Other camera choices</b>
+<pre>SOURCE=sim ./run_wokwi.sh        <span class="c"># no camera</span>
+SOURCE=http://192.168.1.23:8080/video ./run_wokwi.sh
+<span class="c"># ↑ Android phone with the "IP Webcam" app</span></pre></div>
+<div class="box"><b class="t">Same thing by hand (2 terminals)</b>
+<pre>sg docker -c "docker start solarsense-mosquitto \
+  solarsense-influxdb solarsense-nodered"
+SOLARSENSE_PROFILE=local .venv/bin/python sim/wokwi_bridge.py
+SOLARSENSE_PROFILE=local .venv/bin/python \
+  vision/vision_service.py --source 0</pre></div>
+</div>
+<div class="note"><b>Optional – recognise group members.</b> A recognised face does <i>not</i> trigger the alarm. Register each member once (with the dashboard stopped, it uses the webcam): <code>.venv/bin/python vision/enroll_face.py Reda</code> → 5 photos in <code>vision/faces/Reda/</code>.</div>
+
+<h2><span class="step">4</span> Test scenario</h2>
+<table>
+  <tr><th style="width:34%">Do this</th><th style="width:38%">Expected result</th><th>Stored in InfluxDB</th></tr>
+  <tr><td>Press ▶, wait for 2 sweeps</td><td>"Reference map ready"; badge <i>patrouille</i>; green LED on</td><td><code>event</code> type=ready, online; <code>radar</code> rows (5 per second)</td></tr>
+  <tr><td>Click the HC-SR04 in Wokwi, drag the distance <b>400 → 100 cm</b></td><td><code>detect</code> + <code>lock</code>; red LED solid; badge <i>SUIVI</i>; red sweep on the radar</td><td><code>event</code> type=detect, lock</td></tr>
+  <tr><td>Stand in front of the webcam (or show a cat/dog photo on a phone)</td><td>Within ~1 s: "Identification IA" shows e.g. <i>an unknown person</i> / <i>a tabby cat</i> → <b>ALARME</b> banner; in Wokwi the buzzer sounds and the red LED blinks</td><td><code>vision</code> (yolo, desc, latency_ms) and <code>alert</code> level=alarm</td></tr>
+  <tr><td>Dashboard: <b>Couper l'alarme</b></td><td>Buzzer stops in Wokwi</td><td><code>cmd</code> alarm=off</td></tr>
+  <tr><td>Drag the distance back to <b>400 cm</b></td><td>After 1.5 s: <code>lost</code>, back to patrol, green LED</td><td><code>event</code> type=lost</td></tr>
+  <tr><td>Dashboard: <b>Désarmer</b>, then 400 → 100 again</td><td>No lock, the object is only drawn on the radar</td><td><code>cmd</code> armed=false; <code>event</code> type=disarmed</td></tr>
+  <tr><td>Click the LDR, lower the light below 30 %</td><td>Badge <i>☾ nuit</i>; lock events carry <code>"night": true</code></td><td><code>radar</code> light &lt; 30</td></tr>
+</table>
+<p class="sub">The alarm rule (Node-RED, cahier §6 rule 5): alarm only if the system is armed, the identified object is in the watch list (person, animal, drone…) and the face is not a registered group member. One alarm per lock.</p>
+
+<h2><span class="step">5</span> See the data in the database</h2>
+<h3>a) In the dashboard</h3>
+<p><b>http://localhost:5000</b> → panel <b>Historique</b>: the last detections, AI results and commands, read from InfluxDB (last 24 h).</p>
+
+<h3>b) In the InfluxDB web interface</h3>
+<ol>
+  <li>Open <b>http://localhost:8086</b> → log in with <code>admin</code> and the password <code>INFLUX_ADMIN_PASS</code> from <code>server/.env</code>.</li>
+  <li>Left menu → <b>Data Explorer</b>. Bucket <b>radar</b> → choose a <b>_measurement</b> (<code>radar</code>, <code>event</code>, <code>vision</code>, <code>alert</code>, <code>cmd</code>) → a field (e.g. <code>dist</code>) → <b>Submit</b>. Choose "Past 15m" as time range.</li>
+  <li>To see a table instead of a graph: <b>Script Editor</b>, paste a query below, then the <b>Table</b> view.</li>
+</ol>
+<pre><span class="c">// the last AI identifications</span>
+from(bucket: "radar")
+  |> range(start: -1h)
+  |> filter(fn: (r) => r._measurement == "vision" and r._field == "desc")
+  |> keep(columns: ["_time", "yolo", "_value"])
+
+<span class="c">// how many rows of each kind in the last hour</span>
+from(bucket: "radar") |> range(start: -1h)
+  |> group(columns: ["_measurement"]) |> count()</pre>
+
+<h3>c) From the terminal</h3>
+<pre>set -a; . server/.env; set +a        <span class="c"># loads INFLUX_TOKEN</span>
+curl -s -XPOST "http://localhost:8086/api/v2/query?org=solarsense" \
+  -H "Authorization: Token $INFLUX_TOKEN" -H "Content-Type: application/vnd.flux" \
+  --data 'from(bucket:"radar") |> range(start:-10m) |> group(columns:["_measurement"]) |> count()'</pre>
+<p class="sub">Measured during our test (≈ 1 min of simulation): radar 1188 rows, event 64, vision 30, alert 16.</p>
+
+<h3>What is stored (written by Node-RED, <code>nodered/flows.json</code>)</h3>
+<table>
+  <tr><th style="width:14%">Measurement</th><th style="width:16%">Tags</th><th style="width:36%">Fields</th><th>Comes from</th></tr>
+  <tr><td><code>radar</code></td><td>mode</td><td>angle, dist, obj, light, armed, alarm</td><td>ESP32 sweep, limited to 5 rows/s</td></tr>
+  <tr><td><code>event</code></td><td>type</td><td>angle, dist, armed, night</td><td>ESP32: ready, online, detect, lock, lost, armed, disarmed</td></tr>
+  <tr><td><code>vision</code></td><td>yolo</td><td>conf, desc, stage, latency_ms, angle, snapshot</td><td>AI on the PC (one row per lock)</td></tr>
+  <tr><td><code>alert</code></td><td>level</td><td>label, desc, angle, reason</td><td>Node-RED rule 5 (alarm or info)</td></tr>
+  <tr><td><code>cmd</code></td><td>–</td><td>armed, alarm</td><td>dashboard buttons</td></tr>
+</table>
+
+<h3>d) The rules in Node-RED</h3>
+<p><b>http://localhost:1880</b> → log in with <code>admin</code> and <code>NODERED_ADMIN_PASS</code> from <code>server/.env</code>. Each node shows its last action under it (e.g. <i>ALARM person</i>, <i>lock @ 90°</i>). Do not edit the flow here – <code>nodered/flows.json</code> is the version on GitHub.</p>
+
+<h2><span class="step">6</span> Stop</h2>
+<pre>Ctrl+C                                   <span class="c"># in the run_wokwi.sh terminal: bridge + dashboard</span>
+■ in Wokwi                                <span class="c"># stops the simulated ESP32</span>
+sg docker -c "docker stop solarsense-mosquitto solarsense-nodered solarsense-influxdb"
+                                         <span class="c"># optional: the data stays in the database</span></pre>
+
+<h2>Other ways to run it</h2>
+<div class="grid2">
+<div class="box"><b class="t">B. Wokwi for VS Code – without the public broker</b>
+<p>The simulated ESP32 connects <b>directly</b> to our Mosquitto through Wokwi's private gateway (<code>host.wokwi.internal</code>), with the <code>esp32</code> account. No bridge needed; works on networks that block port 1883. Needs the "Wokwi Simulator" extension (free licence, activated once).</p>
+<pre>set -a; . server/.env; set +a
+arduino-cli compile --fqbn esp32:esp32:esp32 \
+  --output-dir firmware/solarsense_turret/build \
+  --build-property "compiler.cpp.extra_flags=\
+-DMQTT_HOST=\"host.wokwi.internal\" \
+-DTOPIC_ROOT=\"solarsense\" -DMQTT_USER=\"esp32\" \
+-DMQTT_PASS=\"$MQTT_ESP32_PASS\"" \
+  firmware/solarsense_turret</pre>
+<p>Then start Docker and <code>vision_service.py</code> (manual commands of step 3, without the bridge), open the folder <code>firmware/solarsense_turret</code> in VS Code → F1 → <b>Wokwi: Start Simulator</b> (<code>wokwi.toml</code> is ready).</p>
+</div>
+<div class="box"><b class="t">C. Without Wokwi – fully offline</b>
+<p>A Python copy of the firmware (<code>sim/turret_sim.py</code>) plays the turret; intruders appear on a timer. Uses a small built-in broker, <b>no database</b>. Good for checking the dashboard and the AI quickly.</p>
+<pre><span class="c"># the Docker broker must be stopped (same ports)</span>
+sg docker -c "docker stop solarsense-mosquitto \
+  solarsense-nodered solarsense-influxdb"
+SOURCE=0 PERIOD=20 ./run_sim.sh</pre>
+<p class="sub">To test the database chain <i>without</i> Wokwi, keep Docker running, start <code>./run_wokwi.sh</code> and in a 2nd terminal run <code>.venv/bin/python sim/turret_sim.py --profile public</code>: it publishes exactly like the Wokwi board.</p>
+</div>
+</div>
+
+<h2>If something doesn't work</h2>
+<table>
+  <tr><th style="width:38%">Symptom</th><th>Fix</th></tr>
+  <tr><td>Wokwi: <code>MQTT failed, rc=-2</code>, or bridge: <code>[public] FAILED</code></td><td>The network blocks port 1883 (common on campus Wi-Fi). Use a phone hotspot, or mode B.</td></tr>
+  <tr><td>Bridge: <code>[local ] FAILED … (Not authorized)</code></td><td><code>server/.env</code> is missing or its passwords don't match: re-run <code>server/setup.sh</code>.</td></tr>
+  <tr><td><code>Port 1883 is used by the offline simulation</code></td><td><code>run_sim.sh</code> is still running: Ctrl+C in its terminal.</td></tr>
+  <tr><td><code>permission denied … docker.sock</code></td><td>Log out and back in once (docker group), or keep using <code>sg docker -c "…"</code>.</td></tr>
+  <tr><td>Dashboard says "MQTT déconnecté"</td><td>Mosquitto is not running: <code>sg docker -c "docker ps"</code>, then reload the page.</td></tr>
+  <tr><td>Lock but never an alarm</td><td>Node-RED must be running (<code>docker ps</code>). Check the dashboard is <b>armed</b>, and that a registered face isn't in front of the camera.</td></tr>
+  <tr><td>Black video panel</td><td>Another app uses the webcam (close it), or try <code>SOURCE=1</code>. Details: <code>tail -f sim/logs/vision.log</code>.</td></tr>
+  <tr><td>Locks on everything / never locks</td><td>Recalibrate: HC-SR04 at 400 cm, then the dashboard button <b>Recalibrer</b>.</td></tr>
+  <tr><td>Nothing in InfluxDB</td><td>Look at <code>sim/logs/bridge.log</code>: you must see <code>Wokwi → DB</code> lines. Then check Node-RED's "InfluxDB write" node status at :1880.</td></tr>
+</table>
+<p class="sub">Security note: the public broker is only for the simulation (no password). The real board talks to our Mosquitto over TLS (port 8883) with a password and per-topic rights (see <code>README.md</code> and <code>secrets.example.h</code>).</p>
+
+</body>
+</html>

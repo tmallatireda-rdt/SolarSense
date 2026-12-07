@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SolarSense Workflow</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm 16mm; }
+  :root { --ink:#17201d; --muted:#5d6b66; --line:#cfd8d4; --acc:#0f7a55; --acc2:#c2364a; --soft:#eef4f1; --blue:#2b6cb0; }
+  * { box-sizing: border-box; }
+  body { font: 10.3pt/1.45 "Noto Sans", "DejaVu Sans", Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 25pt; margin: 0 0 4px; letter-spacing: .3px; }
+  h2 { font-size: 14.5pt; margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--acc); color: #0c3d2c; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14px 0 6px; color: #0c3d2c; break-after: avoid; }
+  p { margin: 5px 0 7px; }
+  .muted { color: var(--muted); }
+  .cover { border-left: 6px solid var(--acc); padding: 4px 0 4px 16px; margin-bottom: 14px; }
+  .cover .sub { font-size: 12pt; color: var(--muted); }
+  .meta { font-size: 9.5pt; color: var(--muted); margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9.2pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  code, .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 8.6pt; }
+  pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.3pt; background: #f5f7f6; border: 1px solid var(--line);
+        border-radius: 4px; padding: 7px 9px; white-space: pre; margin: 6px 0 10px; break-inside: avoid; }
+  figure { margin: 8px 0 12px; break-inside: avoid; }
+  figcaption { font-size: 8.8pt; color: var(--muted); margin-top: 3px; }
+  svg text { font-family: "Noto Sans", "DejaVu Sans", Arial, sans-serif; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: #fbfcfc; break-inside: avoid; }
+  .box h4 { margin: 0 0 4px; font-size: 10pt; color: #0c3d2c; }
+  .box ul { margin: 0; padding-left: 16px; }
+  .pill { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 8.5pt; font-weight: 600; }
+  .ok { background: #dff3ea; color: #0c5a3d; } .todo { background: #fde8d7; color: #8a3b0b; } .no { background: #f6dde1; color: #8b1f31; }
+  ul.tight { margin: 4px 0 8px; padding-left: 18px; } ul.tight li { margin: 2px 0; }
+  .pb { break-before: page; }
+  .step { display: grid; grid-template-columns: 26px 1fr; gap: 6px; margin: 4px 0; }
+  .num { background: var(--acc); color: #fff; border-radius: 50%; width: 20px; height: 20px; text-align: center; font-size: 9pt; font-weight: 700; line-height: 20px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>SolarSense – Project Workflow</h1>
+  <div class="sub">IoT radar turret that detects, tracks and identifies moving objects with AI</div>
+  <div class="meta">PFM Internet des Objets · Filière SI 3<sup>e</sup> année · FSSM Marrakech · 2026/2027 · Groupe 5 ·
+    Adnane Erraoufi (chef de projet), Charaf Eddine Naai, Reda Tmallati</div>
+</div>
+
+<p>This document explains how every part of SolarSense works and how the parts talk to each other. It covers the hardware, the firmware logic, the MQTT messages, the Node-RED rules, the AI pipeline, the dashboard, and the three ways to run the project (simulation, Wokwi, real hardware). Everything here matches the code in the project folder.</p>
+
+<h2>1. The idea in one picture</h2>
+<p>A servo turret carrying an ultrasonic sensor sweeps the area from 15° to 165°. It first memorises a <b>reference map</b> (the normal distance at each angle). When a distance at some angle no longer matches the map, something new has appeared. The turret stops, turns towards it and <b>follows it</b>. The camera on the turret sends video to the PC, where <b>YOLO</b> frames the object and a <b>local vision LLM</b> says what it is. If it is something on the watch list (person, animal, drone), <b>Node-RED</b> raises an alarm: buzzer and red LED on the turret, a photo sent on Telegram, and a red banner on the dashboard.</p>
+
+<figure>
+<svg viewBox="0 0 900 500" width="100%">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#38514a"/></marker>
+  </defs>
+  <!-- frames -->
+  <rect x="10" y="30" width="215" height="450" rx="10" fill="#f3f8f6" stroke="#9fb8ae" stroke-dasharray="6 4"/>
+  <text x="20" y="22" font-size="13" font-weight="700" fill="#0c3d2c">TURRET – perception</text>
+  <rect x="250" y="30" width="445" height="450" rx="10" fill="#f6f7fb" stroke="#a9b3cc" stroke-dasharray="6 4"/>
+  <text x="260" y="22" font-size="13" font-weight="700" fill="#28406b">PC – network + processing (Docker + Python)</text>
+  <text x="720" y="22" font-size="13" font-weight="700" fill="#6b2836">USERS – application</text>
+
+  <!-- turret boxes -->
+  <rect x="25" y="70" width="185" height="150" rx="8" fill="#fff" stroke="#0f7a55" stroke-width="1.6"/>
+  <text x="38" y="94" font-size="13" font-weight="700">ESP32 DevKit</text>
+  <text x="38" y="116" font-size="11">• HC-SR04P – distance</text>
+  <text x="38" y="134" font-size="11">• Servo MG90S – rotation</text>
+  <text x="38" y="152" font-size="11">• LDR – light level</text>
+  <text x="38" y="170" font-size="11">• Buzzer, red + green LED</text>
+  <text x="38" y="196" font-size="10" fill="#5d6b66">state machine, Wi-Fi, MQTT</text>
+
+  <rect x="25" y="300" width="185" height="120" rx="8" fill="#fff" stroke="#0f7a55" stroke-width="1.6"/>
+  <text x="38" y="324" font-size="13" font-weight="700">ESP32-CAM</text>
+  <text x="38" y="346" font-size="11">• OV2640 camera</text>
+  <text x="38" y="364" font-size="11">• Flash LED (night mode)</text>
+  <text x="38" y="382" font-size="11">• MJPEG :81/stream</text>
+  <text x="38" y="404" font-size="10" fill="#5d6b66">mounted on the turret</text>
+
+  <!-- PC boxes -->
+  <rect x="270" y="145" width="160" height="90" rx="8" fill="#fff" stroke="#2b6cb0" stroke-width="1.8"/>
+  <text x="283" y="170" font-size="13" font-weight="700">Mosquitto</text>
+  <text x="283" y="190" font-size="11">MQTT broker</text>
+  <text x="283" y="207" font-size="10" fill="#5d6b66">8883 TLS · 9001 WebSocket</text>
+  <text x="283" y="223" font-size="10" fill="#5d6b66">passwords + topic ACL</text>
+
+  <rect x="480" y="50" width="195" height="85" rx="8" fill="#fff" stroke="#2b6cb0" stroke-width="1.6"/>
+  <text x="493" y="74" font-size="13" font-weight="700">Node-RED</text>
+  <text x="493" y="94" font-size="11">decision rules (cahier §6)</text>
+  <text x="493" y="111" font-size="11">armed state, rule 5 alarm</text>
+  <text x="493" y="127" font-size="10" fill="#5d6b66">:1880</text>
+
+  <rect x="480" y="160" width="195" height="50" rx="8" fill="#fff" stroke="#2b6cb0" stroke-width="1.6"/>
+  <text x="493" y="182" font-size="13" font-weight="700">InfluxDB</text>
+  <text x="493" y="200" font-size="10" fill="#5d6b66">time-stamped history · :8086</text>
+
+  <rect x="270" y="285" width="160" height="90" rx="8" fill="#fff" stroke="#7a4ab0" stroke-width="1.8"/>
+  <text x="283" y="308" font-size="13" font-weight="700">Vision service</text>
+  <text x="283" y="327" font-size="11">Python · YOLOv8n</text>
+  <text x="283" y="344" font-size="11">tracking offset dx</text>
+  <text x="283" y="362" font-size="10" fill="#5d6b66">Flask web server :5000</text>
+
+  <rect x="270" y="400" width="160" height="65" rx="8" fill="#fff" stroke="#7a4ab0" stroke-width="1.6"/>
+  <text x="283" y="422" font-size="13" font-weight="700">Ollama</text>
+  <text x="283" y="440" font-size="10.5">local vision LLM</text>
+  <text x="283" y="456" font-size="10" fill="#5d6b66">moondream / gemma3 / qwen2.5vl</text>
+
+  <!-- users -->
+  <rect x="720" y="185" width="170" height="100" rx="8" fill="#fff" stroke="#c2364a" stroke-width="1.6"/>
+  <text x="733" y="209" font-size="13" font-weight="700">Dashboard</text>
+  <text x="733" y="229" font-size="11">PC or phone browser</text>
+  <text x="733" y="247" font-size="10.5">radar · video · AI · history</text>
+  <text x="733" y="265" font-size="10.5">arm / disarm / alarm off</text>
+
+  <rect x="720" y="360" width="170" height="75" rx="8" fill="#fff" stroke="#c2364a" stroke-width="1.6"/>
+  <text x="733" y="384" font-size="13" font-weight="700">Telegram bot</text>
+  <text x="733" y="404" font-size="10.5">photo + identification</text>
+  <text x="733" y="421" font-size="10" fill="#5d6b66">group members only</text>
+
+  <!-- arrows -->
+  <line x1="210" y1="140" x2="268" y2="168" stroke="#38514a" stroke-width="1.6" marker-end="url(#ar)"/>
+  <line x1="268" y1="210" x2="212" y2="190" stroke="#38514a" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#ar)"/>
+  <text x="140" y="250" font-size="10" fill="#0c3d2c">→ radar, event</text>
+  <text x="140" y="264" font-size="10" fill="#0c3d2c">← alert, cmd, vision.dx</text>
+  <text x="140" y="278" font-size="10" fill="#5d6b66">MQTT over Wi-Fi (TLS)</text>
+
+  <line x1="210" y1="350" x2="268" y2="332" stroke="#38514a" stroke-width="1.6" marker-end="url(#ar)"/>
+  <text x="200" y="452" font-size="10" fill="#0c3d2c" transform="rotate(0)">video: HTTP MJPEG</text>
+  <line x1="236" y1="440" x2="236" y2="346" stroke="#9fb8ae" stroke-width="1" stroke-dasharray="2 2"/>
+
+  <line x1="350" y1="237" x2="350" y2="283" stroke="#38514a" stroke-width="1.6" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <text x="356" y="258" font-size="10" fill="#0c3d2c">event ↓  vision ↑</text>
+  <text x="356" y="271" font-size="10" fill="#0c3d2c">alert ↓</text>
+
+  <line x1="350" y1="377" x2="350" y2="398" stroke="#38514a" stroke-width="1.6" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <text x="440" y="436" font-size="10" fill="#0c3d2c">snapshot → "what is it?"</text>
+  <line x1="436" y1="432" x2="434" y2="420" stroke="#9fb8ae" stroke-width="1"/>
+
+  <line x1="432" y1="170" x2="478" y2="105" stroke="#38514a" stroke-width="1.6" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <text x="400" y="128" font-size="10" fill="#0c3d2c">all topics ↔</text>
+  <text x="400" y="141" font-size="10" fill="#0c3d2c">alert out</text>
+
+  <line x1="577" y1="136" x2="577" y2="158" stroke="#38514a" stroke-width="1.6" marker-end="url(#ar)"/>
+  <text x="584" y="152" font-size="10" fill="#0c3d2c">write history</text>
+
+  <line x1="432" y1="225" x2="718" y2="228" stroke="#38514a" stroke-width="1.6" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <text x="480" y="244" font-size="10" fill="#0c3d2c">MQTT over WebSockets :9001 (live data, commands)</text>
+
+  <line x1="432" y1="312" x2="718" y2="265" stroke="#38514a" stroke-width="1.6" marker-end="url(#ar)"/>
+  <text x="520" y="306" font-size="10" fill="#0c3d2c">HTTP :5000 – page, video,</text>
+  <text x="520" y="319" font-size="10" fill="#0c3d2c">snapshots, history (InfluxDB)</text>
+
+  <line x1="432" y1="352" x2="718" y2="395" stroke="#38514a" stroke-width="1.6" marker-end="url(#ar)"/>
+  <text x="520" y="392" font-size="10" fill="#0c3d2c">Telegram Bot API (HTTPS)</text>
+</svg>
+<figcaption>Figure 1 – The four IoT layers: perception (turret), network (Wi-Fi + MQTT broker), processing (Node-RED, InfluxDB, Python AI), application (dashboard, Telegram).</figcaption>
+</figure>
+
+<table>
+  <tr><th style="width:17%">Layer (cahier §4)</th><th>What we use</th><th style="width:31%">Project files</th></tr>
+  <tr><td>1. Perception</td><td>HC-SR04P (distance), OV2640 camera (image), LDR (light) · actuators: MG90S servo, buzzer, red/green LEDs, camera flash</td><td><code>firmware/solarsense_turret/</code></td></tr>
+  <tr><td>2. Network</td><td>ESP32 on Wi-Fi, JSON over MQTT to Mosquitto (TLS 8883 + passwords + per-topic ACL); camera video over HTTP</td><td><code>server/docker-compose.yml</code>, <code>server/mosquitto/</code></td></tr>
+  <tr><td>3. Processing</td><td>Node-RED rules + InfluxDB history; Python service runs YOLOv8n and the local LLM and publishes results on MQTT</td><td><code>nodered/flows.json</code>, <code>vision/</code></td></tr>
+  <tr><td>4. Application</td><td>Web dashboard (live radar, video with tracking box, AI answer, history, commands) + Telegram alerts</td><td><code>dashboard/</code>, <code>vision/vision_service.py</code></td></tr>
+</table>
+
+<h2>2. Hardware and wiring</h2>
+<div class="grid2">
+<div>
+<table>
+  <tr><th>Part</th><th>Pin</th><th>ESP32 DevKit GPIO</th></tr>
+  <tr><td rowspan="2">HC-SR04P (3.3 V version)</td><td>TRIG</td><td>GPIO 5</td></tr>
+  <tr><td>ECHO</td><td>GPIO 18</td></tr>
+  <tr><td>Servo MG90S</td><td>signal</td><td>GPIO 13 (power from the separate 5 V supply)</td></tr>
+  <tr><td>Buzzer</td><td>+</td><td>GPIO 25</td></tr>
+  <tr><td>Red LED + 220 Ω</td><td>anode</td><td>GPIO 26</td></tr>
+  <tr><td>Green LED + 220 Ω</td><td>anode</td><td>GPIO 27</td></tr>
+  <tr><td>LDR + 10 kΩ divider</td><td>middle point</td><td>GPIO 34 (ADC1 – ADC2 can't be used with Wi-Fi)</td></tr>
+  <tr><td>ESP32-CAM</td><td colspan="2">separate board, flashed with CameraWebServer (AI Thinker), only shares 5 V and GND</td></tr>
+</table>
+</div>
+<div class="box">
+<h4>Power and mounting</h4>
+<ul>
+  <li>5 V 2 A supply for the servo and the ESP32-CAM. Both draw current peaks that would reset an ESP32 powered from USB.</li>
+  <li><b>Common ground</b> between the supply, the ESP32 and the ESP32-CAM.</li>
+  <li>The ESP32-CAM sits on the turret next to the HC-SR04P, both pointing the same way, so the camera always looks where the radar looks.</li>
+  <li>Programming the ESP32-CAM uses the ESP32-CAM-MB USB adapter.</li>
+</ul>
+<h4 style="margin-top:8px">LED meaning</h4>
+<ul>
+  <li><b>Green</b>: armed, watching (patrol)</li>
+  <li><b>Red solid</b>: locked on a target</li>
+  <li><b>Red blinking + buzzer</b>: alarm (rule 5)</li>
+  <li>All off: disarmed</li>
+</ul>
+</div>
+</div>
+
+<h2>3. Turret behaviour – the state machine</h2>
+<p>The firmware is non-blocking: every 35 ms it does one step (move the servo, take one ultrasonic ping, publish one <code>radar</code> message), then handles MQTT and the LEDs. The Python twin of the turret (<code>sim/turret_sim.py</code>) runs exactly the same logic.</p>
+<figure>
+<svg viewBox="0 0 760 285" width="100%">
+  <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#38514a"/></marker></defs>
+  <g font-size="11">
+  <rect x="10" y="95" width="125" height="64" rx="10" fill="#e6f4ee" stroke="#0f7a55" stroke-width="1.6"/>
+  <text x="72" y="120" text-anchor="middle" font-weight="700" font-size="12.5">1 · PATROL</text>
+  <text x="72" y="137" text-anchor="middle">sweep 15°→165°</text>
+  <text x="72" y="151" text-anchor="middle" fill="#5d6b66" font-size="9.5">after 2 calibration sweeps</text>
+
+  <rect x="160" y="95" width="125" height="64" rx="10" fill="#fff6e5" stroke="#c98a12" stroke-width="1.6"/>
+  <text x="222" y="120" text-anchor="middle" font-weight="700" font-size="12.5">2 · DETECT</text>
+  <text x="222" y="137" text-anchor="middle">2nd ping at the</text>
+  <text x="222" y="151" text-anchor="middle">same angle</text>
+
+  <rect x="310" y="95" width="125" height="64" rx="10" fill="#fdeaec" stroke="#c2364a" stroke-width="1.6"/>
+  <text x="372" y="120" text-anchor="middle" font-weight="700" font-size="12.5">3 · LOCK</text>
+  <text x="372" y="137" text-anchor="middle">stop, turn to target</text>
+  <text x="372" y="151" text-anchor="middle" fill="#5d6b66" font-size="9.5">event "lock" → AI</text>
+
+  <rect x="460" y="95" width="125" height="64" rx="10" fill="#fdeaec" stroke="#c2364a" stroke-width="1.6"/>
+  <text x="522" y="120" text-anchor="middle" font-weight="700" font-size="12.5">4 · TRACK + AI</text>
+  <text x="522" y="137" text-anchor="middle">local scan ±10°</text>
+  <text x="522" y="151" text-anchor="middle" fill="#5d6b66" font-size="9.5">+ camera dx correction</text>
+
+  <rect x="610" y="95" width="125" height="64" rx="10" fill="#eef0f3" stroke="#6b7785" stroke-width="1.6"/>
+  <text x="672" y="120" text-anchor="middle" font-weight="700" font-size="12.5">5 · LOST</text>
+  <text x="672" y="137" text-anchor="middle">event "lost"</text>
+  <text x="672" y="151" text-anchor="middle" fill="#5d6b66" font-size="9.5">back to patrol</text>
+  </g>
+  <g font-size="9.6" fill="#17201d">
+  <line x1="136" y1="117" x2="158" y2="117" stroke="#38514a" stroke-width="1.6" marker-end="url(#a2)"/>
+  <text x="147" y="60" text-anchor="middle">|d − ref(θ)| &gt; 20 cm</text><text x="147" y="73" text-anchor="middle">and d &lt; 250 cm</text>
+  <line x1="147" y1="78" x2="147" y2="112" stroke="#9fb8ae" stroke-dasharray="2 2"/>
+  <line x1="286" y1="117" x2="308" y2="117" stroke="#38514a" stroke-width="1.6" marker-end="url(#a2)"/>
+  <text x="297" y="60" text-anchor="middle">confirmed</text><text x="297" y="73" text-anchor="middle">AND armed</text>
+  <line x1="297" y1="78" x2="297" y2="112" stroke="#9fb8ae" stroke-dasharray="2 2"/>
+  <line x1="436" y1="117" x2="458" y2="117" stroke="#38514a" stroke-width="1.6" marker-end="url(#a2)"/>
+  <text x="447" y="73" text-anchor="middle">servo on target</text>
+  <line x1="447" y1="78" x2="447" y2="112" stroke="#9fb8ae" stroke-dasharray="2 2"/>
+  <line x1="586" y1="117" x2="608" y2="117" stroke="#38514a" stroke-width="1.6" marker-end="url(#a2)"/>
+  <text x="597" y="34" text-anchor="middle">nothing within ±25°</text><text x="597" y="47" text-anchor="middle">for 1.5 s, or d &gt; 250 cm</text>
+  <line x1="597" y1="52" x2="597" y2="112" stroke="#9fb8ae" stroke-dasharray="2 2"/>
+  <path d="M672,160 C672,300 40,300 52,162" fill="none" stroke="#38514a" stroke-width="1.6" marker-end="url(#a2)"/>
+  <text x="372" y="276" text-anchor="middle">automatic return to patrol</text>
+  <path d="M222,160 C222,200 92,200 92,162" fill="none" stroke="#c98a12" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#a2)"/>
+  <text x="232" y="190" fill="#8a5a06">not confirmed (noise), or disarmed:</text>
+  <text x="232" y="202" fill="#8a5a06">keep sweeping, blip shown on radar</text>
+  <path d="M530,94 C530,70 515,70 515,94" fill="none" stroke="#38514a" stroke-width="1.2" marker-end="url(#a2)"/>
+  <text x="535" y="87">re-centre</text>
+  </g>
+</svg>
+<figcaption>Figure 2 – The five steps of the cahier des charges (§2) as implemented in <code>solarsense_turret.ino</code>.</figcaption>
+</figure>
+
+<table>
+  <tr><th style="width:21%">Rule (cahier §6)</th><th>How the code does it</th></tr>
+  <tr><td>Reference map</td><td>At boot the turret does 2 full sweeps (3° steps, 51 angles). For each angle it keeps the <i>closest</i> distance seen as <code>ref[θ]</code>, so walls, furniture and the bench in front are "background". The dashboard button <b>Recalibrate</b> redoes this.</td></tr>
+  <tr><td>1 · Detection</td><td>New reading <code>d</code> at angle θ: if <code>|d − ref[θ]| &gt; 20 cm</code> and <code>d &lt; 250 cm</code>, ping again 15 ms later at the same angle. Only if the 2nd reading also deviates is it a detection. A single noisy echo never triggers.</td></tr>
+  <tr><td>2 · Lock</td><td>Only when <b>armed</b>: publish <code>detect</code> + <code>lock</code>, stop the sweep, point at θ. When disarmed the blip is published (<code>"obj":true</code>) and shown on the radar, but the turret keeps sweeping.</td></tr>
+  <tr><td>3 · Tracking</td><td>Repeated local scans: target −10°, −5°, 0, +5°, +10°. The closest deviating echo becomes the new centre, smoothed (60 % new, 40 % old). Then the <b>camera correction</b>: YOLO gives <code>dx</code>, the horizontal offset of the box from the image centre (−0.5…+0.5). The target moves by <code>−dx × 60° (camera FOV) × 0.8</code>. The wide ultrasonic beam (≈ 15–30°) gives the rough direction and the camera gives the fine one.</td></tr>
+  <tr><td>4 · Lost</td><td>If a scan finds nothing, the window widens to ±25°. No echo for 1.5 s, or the target beyond 250 cm → <code>lost</code>, then patrol.</td></tr>
+  <tr><td>5 · Alarm</td><td>Decided by Node-RED (section 5). The turret only obeys <code>alert {"level":"alarm"}</code>: blinking red LED + buzzer until <b>Alarm off</b>, disarm, or a 30 s timeout.</td></tr>
+  <tr><td>6 · Night mode</td><td>The LDR gives a light % in every <code>radar</code> message. Below 30 % the <code>lock</code> event carries <code>"night":true</code>, and the vision service turns the ESP32-CAM flash on while it captures the snapshot.</td></tr>
+</table>
+
+<h2>4. One detection, step by step</h2>
+<p>This is the demo scenario from the cahier: a phone showing a photo of a cat is held in front of the turret. Times are measured from the moment the object enters the beam.</p>
+<table>
+  <tr><th style="width:6%">#</th><th style="width:11%">≈ time</th><th style="width:16%">Who</th><th>What happens</th><th style="width:33%">Message</th></tr>
+  <tr><td>1</td><td>0</td><td>ESP32</td><td>Sweep reaches 72°: reading 148 cm, map says 400 cm (nothing). Deviation &gt; 20 cm → 2nd ping confirms.</td><td class="mono">radar {"angle":72,"dist":148,"obj":true,…}</td></tr>
+  <tr><td>2</td><td>&lt; 0.1 s</td><td>ESP32</td><td>Armed, so it locks: stops sweeping, red LED solid.</td><td class="mono">event {"type":"lock","angle":72,"dist":148}</td></tr>
+  <tr><td>3</td><td>0.1–1 s</td><td>ESP32</td><td>Local scans ±10° keep the turret on the target (lock &lt; 1 s ✓).</td><td class="mono">radar … "mode":"track"</td></tr>
+  <tr><td>4</td><td>0.2 s</td><td>Vision</td><td>Sees the <code>lock</code> event, takes a snapshot (flash if night), sends it to Ollama.</td><td>–</td></tr>
+  <tr><td>5</td><td>continuous</td><td>Vision</td><td>YOLO on every frame (~10 fps): box "cell phone", offset dx, 5 times per second.</td><td class="mono">vision {"yolo":"cell phone","conf":0.91,"dx":-0.12}</td></tr>
+  <tr><td>6a</td><td>0.2 s</td><td>Vision</td><td>Stage 1: YOLO class published at once (here "cell phone", not on the watch list → info).</td><td class="mono">vision {"stage":"yolo","yolo":"cell phone",…}</td></tr>
+  <tr><td>6b</td><td>≈ 30 s*</td><td>Vision</td><td>Stage 2: the LLM describes the snapshot.</td><td class="mono">vision {"stage":"llm","desc":"a phone showing a photo of a cat",…}</td></tr>
+  <tr><td>7</td><td>+ 10 ms</td><td>Node-RED</td><td>Rule 5: "cat" is on the watch list, system armed, first alarm for this lock → alarm.</td><td class="mono">alert {"level":"alarm","label":"cat","angle":72}</td></tr>
+  <tr><td>8</td><td>+ 50 ms</td><td>ESP32 · Vision · App</td><td>Buzzer + blinking red LED · Telegram photo to the 3 members · red banner on the dashboard.</td><td>–</td></tr>
+  <tr><td>9</td><td>user</td><td>Dashboard</td><td>User presses <b>Alarm off</b> (or Disarm).</td><td class="mono">cmd {"alarm":"off"}</td></tr>
+  <tr><td>10</td><td>leave + 1.5 s</td><td>ESP32</td><td>Object removed: nothing in ±25° for 1.5 s → lost → patrol, green LED.</td><td class="mono">event {"type":"lost",…}</td></tr>
+</table>
+<p class="muted">* on this laptop's CPU; a few seconds on a GPU. For a real cat or person, YOLO already names it in step 6a and the alarm comes within a second. Every message is also written to InfluxDB by Node-RED (radar samples limited to 5 per second), and the dashboard history shows them.</p>
+
+<h2>5. Communication – MQTT contract</h2>
+<p>MQTT is publish/subscribe: nobody talks to anybody directly, everyone talks to the broker. Any part can be restarted or replaced (for example the real turret by the Wokwi one) without touching the others, as long as it uses the same topics and JSON.</p>
+<table>
+  <tr><th style="width:15%">Topic</th><th style="width:22%">Publisher → subscribers</th><th>Fields</th></tr>
+  <tr><td><code>solarsense/radar</code></td><td>ESP32 → Node-RED, vision, app</td><td><code>angle</code>, <code>dist</code> (cm, 400 = no echo), <code>mode</code> (calib/patrol/track), <code>obj</code> (deviates from map), <code>armed</code>, <code>light</code> (%), <code>alarm</code>. About 28 messages per second.</td></tr>
+  <tr><td><code>solarsense/event</code></td><td>ESP32 → all</td><td><code>type</code> (online, ready, detect, lock, lost, armed, disarmed), <code>angle</code>, <code>dist</code>, <code>armed</code>, <code>night</code></td></tr>
+  <tr><td><code>solarsense/vision</code></td><td>Python → Node-RED, ESP32, app</td><td>Tracking stream: <code>yolo</code>, <code>conf</code>, <code>dx</code>. Identification: + <code>desc</code>, <code>latency_ms</code>, <code>angle</code>, <code>snapshot</code></td></tr>
+  <tr><td><code>solarsense/alert</code></td><td>Node-RED → ESP32, vision, app</td><td><code>level</code> (alarm / info), <code>label</code>, <code>desc</code>, <code>angle</code>, <code>reason</code> (for info)</td></tr>
+  <tr><td><code>solarsense/cmd</code></td><td>App → ESP32, Node-RED</td><td><code>{"armed":true|false}</code>, <code>{"alarm":"off"}</code>, <code>{"recalibrate":true}</code></td></tr>
+</table>
+
+<h3>Security (cahier §8)</h3>
+<div class="grid2">
+<table>
+  <tr><th>MQTT user</th><th>Allowed</th></tr>
+  <tr><td>esp32</td><td>write radar, event · read alert, cmd, vision</td></tr>
+  <tr><td>nodered</td><td>read/write everything</td></tr>
+  <tr><td>vision</td><td>write vision · read everything</td></tr>
+  <tr><td>app</td><td>read everything · <b>only user allowed to write cmd</b></td></tr>
+</table>
+<div class="box"><ul class="tight">
+  <li>TLS on port 8883 with our own certificate authority (<code>server/mosquitto/certs/</code>). The ESP32 carries <code>ca.crt</code> and checks the broker.</li>
+  <li>Anonymous access disabled. Random passwords generated into <code>server/.env</code> (never committed to git).</li>
+  <li>Dashboard behind a login (<code>DASH_USER</code>/<code>DASH_PASS</code>), local network only.</li>
+  <li>Telegram messages only go to the chat IDs listed in <code>TELEGRAM_CHAT_IDS</code>.</li>
+</ul></div>
+</div>
+
+<h2>6. Processing – Node-RED and InfluxDB</h2>
+<p><code>nodered/flows.json</code> is loaded automatically by the Node-RED container. A single MQTT input subscribes to <code>solarsense/#</code> and a switch sends each message to its function:</p>
+<pre>MQTT in (solarsense/#) ─► switch by topic
+  ├─ radar  ─► rate limit 5/s ─► "radar → history" ────────────────┐
+  ├─ event  ─► "events" (lock id, lock angle, armed state) ────────┤
+  ├─ vision ─► "RULE 5 – alarm decision" ─┬─► MQTT out: alert      │
+  │                                       └────────────────────────┤
+  ├─ cmd    ─► "commands" (armed true/false) ──────────────────────┤
+  └─ alert  ─► "alerts → history" ─────────────────────────────────┤
+                                                                   ▼
+             "→ InfluxDB line protocol" ─► HTTP POST /api/v2/write (InfluxDB)</pre>
+<p><b>Rule 5</b> (the alarm decision) looks for a watch-list word in the YOLO class and the LLM sentence: person/personne, cat/chat, dog/chien, bird/oiseau, drone, horse, fox… It publishes <code>alarm</code> only if the system is armed and only once per lock. Otherwise it publishes <code>info</code> with the reason ("not in watch list", "disarmed"…), which simply goes into the history. So a phone showing a landscape gives <i>info</i>, and a phone showing a cat gives <i>alarm</i>.</p>
+<table>
+  <tr><th style="width:16%">Influx measurement</th><th style="width:16%">Tags</th><th>Fields</th></tr>
+  <tr><td>radar</td><td>mode</td><td>angle, dist, obj, light, armed, alarm</td></tr>
+  <tr><td>event</td><td>type</td><td>angle, dist, armed, night</td></tr>
+  <tr><td>vision</td><td>yolo</td><td>conf, desc, latency_ms, angle, snapshot</td></tr>
+  <tr><td>alert</td><td>level</td><td>label, desc, angle, reason</td></tr>
+  <tr><td>cmd</td><td>–</td><td>armed, alarm</td></tr>
+</table>
+<p class="muted">Writes go through the plain HTTP node of Node-RED, so no extra Node-RED package is needed. The dashboard's history table is read back by the vision service with a Flux query (last 24 h).</p>
+
+<h2>7. The AI pipeline (cahier §7)</h2>
+<div class="grid2">
+<div class="box"><h4>YOLOv8n – every frame, for tracking</h4>
+<ul>
+  <li>Reads the ESP32-CAM stream (<code>http://cam:81/stream</code>), or a webcam for testing.</li>
+  <li>Detects the 80 COCO classes; keeps the most confident box.</li>
+  <li>Draws boxes and a crosshair on the video served to the dashboard (<code>/video</code>).</li>
+  <li>While the turret is tracking: publishes <code>dx</code> 5×/s for the servo fine correction.</li>
+  <li>CPU only, image size 416 → about 10–15 images/s on this laptop.</li>
+</ul></div>
+<div class="box"><h4>Identification on lock – two stages</h4>
+<ul>
+  <li><b>Stage 1 (≈ 0.2 s)</b>: the YOLO class of the target is published at once. Rule 5 can already raise the alarm (person, cat, dog, bird, horse… are YOLO classes).</li>
+  <li><b>Stage 2 (local vision LLM, Ollama)</b>: the snapshot (with flash at night) is described in a sentence, for example "a phone showing a photo of a cat". This catches what YOLO can't name and enriches the history and the Telegram alert.</li>
+  <li>Both results carry a <code>lock_id</code>, so a late answer is matched to the right lock.</li>
+  <li>The model is loaded at start-up and kept 30 min. If Ollama is down, stage 1 alone keeps the rules working.</li>
+</ul></div>
+</div>
+<table>
+  <tr><th>Model (CPU i5-10310U, no GPU)</th><th>Correct</th><th>Time per new image</th><th>Verdict</th></tr>
+  <tr><td>moondream (1.7 GB)</td><td>6/6</td><td>≈ 30 s</td><td>used for stage 2 (answers only to "Describe this image.")</td></tr>
+  <tr><td>gemma3:4b (3.4 GB)</td><td>–</td><td>≈ 90 s</td><td>too slow on this laptop</td></tr>
+  <tr><td>qwen2.5vl:3b (3.2 GB)</td><td>–</td><td>&gt; 120 s (timeout)</td><td>too slow on this laptop</td></tr>
+  <tr><td>YOLOv8n (stage 1)</td><td>6/6 classes</td><td>0.07 s/frame</td><td>meets the &lt; 5 s target</td></tr>
+</table>
+<p class="muted">Measured with <code>vision/benchmark_llm.py</code>, which changes one pixel per image so that Ollama's image cache can't fake a fast answer. A computer with an NVIDIA GPU (or the online-API fallback in the cahier) would bring the LLM stage under 5 s.</p>
+<p><b>Evaluation plan:</b> about 40 test images (animals and objects) shown on a phone at 30–100 cm. For each model, record correct/incorrect and <code>latency_ms</code> (already in every <code>vision</code> message and in InfluxDB), then compare the accuracy and mean time of two model sizes. This laptop has no GPU, so check early whether the 5 s target holds. If not, use moondream, or the online-API fallback from the cahier.</p>
+
+<h2>8. Application – dashboard and Telegram</h2>
+<div class="grid2">
+<div>
+<ul class="tight">
+  <li><b>Radar</b>: animated sweep (green in patrol, red when tracking), echoes fading over 4 s, red dots for objects that deviate from the map, target crosshair with angle and distance.</li>
+  <li><b>Live video</b> with the YOLO boxes (served by the vision service).</li>
+  <li><b>AI panel</b>: LLM sentence, YOLO class, confidence, response time, snapshot.</li>
+  <li><b>Status badges</b>: MQTT connection, mode, armed/disarmed, light/night.</li>
+  <li><b>Commands</b>: Arm, Disarm, Alarm off, Recalibrate → <code>solarsense/cmd</code>.</li>
+  <li><b>History</b>: last events, AI results, alerts and commands (InfluxDB).</li>
+  <li>Works on PC and phone (responsive); MQTT.js is bundled, so no internet is needed on the LAN.</li>
+</ul>
+</div>
+<div class="box"><h4>Telegram alert</h4>
+<p>When Node-RED publishes an <code>alarm</code>, the vision service (which has the photo) calls <code>sendPhoto</code> on the Telegram Bot API for each allowed chat ID. The caption gives the label, angle, LLM description and time.</p>
+<p class="muted">Setup: talk to @BotFather → <code>/newbot</code> → token. Each member writes to the bot, then <code>getUpdates</code> shows their chat ID. Put both in <code>.env</code>.</p>
+</div>
+</div>
+
+<h2>9. Three ways to run it</h2>
+<table>
+  <tr><th style="width:17%">Mode</th><th style="width:30%">Turret</th><th>Broker · rules · AI</th><th style="width:18%">Command</th></tr>
+  <tr><td><b>A · PC simulation</b><br><span class="pill ok">tested</span></td><td><code>sim/turret_sim.py</code>: same state machine; a virtual room with a wall and a bench, and an intruder (cat, dog, bird, person, drone, phone, cup) every 20 s that moves and leaves</td><td><code>sim/mini_broker.py</code> (dev MQTT broker, TCP + WebSocket), <code>sim/nodered_lite.py</code> (runs the real flows.json functions), vision service in <code>--source sim</code> mode</td><td><code>./run_sim.sh</code><br>→ localhost:5000</td></tr>
+  <tr><td><b>B · Wokwi</b><br><span class="pill todo">to try</span></td><td>Real firmware on a simulated ESP32 with HC-SR04, servo, LEDs, buzzer, LDR (<code>diagram.json</code>). Drag the distance slider to make an "intruder"</td><td>Web: public broker <code>broker.hivemq.com</code>, topic root <code>solarsense-g5</code>. VS Code: private gateway to the PC broker. The cahier's fallback demo.</td><td>see README §2</td></tr>
+  <tr><td><b>C · Real system</b><br><span class="pill todo">hardware</span></td><td>ESP32 DevKit + ESP32-CAM</td><td>Docker: Mosquitto TLS + Node-RED + InfluxDB; vision service with YOLO + Ollama on the camera stream</td><td><code>server/setup.sh</code> + README §3</td></tr>
+</table>
+<p class="muted">Every mode uses the same topics and JSON. The dashboard, the rules and the AI service don't know whether the turret is real, Wokwi or Python.</p>
+
+<h3>Verified so far (23/11/2026)</h3>
+<ul class="tight">
+  <li>Full chain in mode A: calibration → patrol → detect → lock → AI (1.5–2.6 s) → rule 5 → alarm on the turret → lost → patrol. Watch-list objects (cat, dog, person, drone) raise an alarm; others (phone with a landscape, cup) only give "info".</li>
+  <li>Arm / disarm / alarm-off commands: the turret obeys, and Node-RED records them.</li>
+  <li>Dashboard in Chrome: connected over WebSockets, radar animated, history filled.</li>
+  <li>Firmware compiled for the ESP32 (arduino-esp32): 76 % flash in Wokwi mode, 83 % with TLS for the real board.</li>
+  <li>Real AI chain (YOLO + moondream on a test video, virtual turret): stage 1 in ≈ 0.16 s with an immediate alarm; stage 2 sentence later, attached to the right lock.</li>
+  <li>Public-broker (Wokwi) path tested on an open network: everything connects to broker.hivemq.com and the chain runs.</li>
+</ul>
+
+<h2>10. Getting it running – order of operations</h2>
+<div class="step"><div class="num">1</div><div><b>Install</b> (fast internet): Python packages from <code>requirements.txt</code>, ESP32 board package, Ollama + models, Docker group (README "Still to install").</div></div>
+<div class="step"><div class="num">2</div><div><b>Try the PC simulation</b> (<code>./run_sim.sh</code>) to see the whole chain, then the <b>Wokwi</b> version with the real firmware.</div></div>
+<div class="step"><div class="num">3</div><div><b>Start the server</b>: <code>server/setup.sh</code> → Mosquitto, Node-RED (:1880, rules already loaded), InfluxDB (:8086).</div></div>
+<div class="step"><div class="num">4</div><div><b>Test the AI on the webcam</b>: <code>vision_service.py --source 0</code>, with a phone showing animal pictures. Measure latency with moondream vs gemma3:4b.</div></div>
+<div class="step"><div class="num">5</div><div><b>Wire the turret</b> (section 2) and flash it with <code>secrets.h</code> (Wi-Fi, MQTT password, CA certificate). Check the "Reference map ready" serial message and the radar on the dashboard.</div></div>
+<div class="step"><div class="num">6</div><div><b>Flash the ESP32-CAM</b> (CameraWebServer), mount it on the turret, then run the vision service on its stream with <code>--cam-control</code> for the flash.</div></div>
+<div class="step"><div class="num">7</div><div><b>Tune</b>: <code>CAM_DX_SIGN</code> if the camera correction turns the wrong way; <code>STEP_PERIOD_MS</code> if the servo is too slow; the watch list in Node-RED.</div></div>
+<div class="step"><div class="num">8</div><div><b>Telegram, evaluation, report</b>: bot setup, the 40-image test, then GitHub + README.</div></div>
+
+<h3>Suggested split of the work</h3>
+<table>
+  <tr><th style="width:25%">Work package</th><th>Content</th></tr>
+  <tr><td>Turret hardware + firmware</td><td>Wiring, power, mounting, flashing, tuning the tracking, Wokwi demo</td></tr>
+  <tr><td>Server + rules + data</td><td>Docker stack, TLS/ACL, Node-RED rules, InfluxDB, Telegram bot</td></tr>
+  <tr><td>Vision + dashboard</td><td>ESP32-CAM, YOLO, Ollama model comparison, evaluation test set, dashboard polish</td></tr>
+</table>
+
+<h3>Known limits</h3>
+<ul class="tight">
+  <li>The ultrasonic beam is wide (≈ 15–30°), so tracking by sound alone is approximate; the camera <code>dx</code> correction fixes the direction.</li>
+  <li>Objects moving fast (more than about 10°/s) can be lost between two local scans.</li>
+  <li>CPU-only AI: the LLM stage takes ≈ 30 s on this laptop (target 5 s). That's why the alarm relies on YOLO first; a GPU machine or an online vision API would fix it.</li>
+  <li>The ESP32-CAM has modest image quality: demo at 30–100 cm with good light (or the flash).</li>
+  <li>The public broker in Wokwi mode is for demos only: no password, readable by anyone.</li>
+</ul>
+
+<h3>Project files</h3>
+<pre>projects/
+├── README.md               how to run every mode
+├── SETUP.md                installation guide
+├── run_sim.sh              mode A in one command
+├── requirements.txt
+├── firmware/solarsense_turret/
+│   ├── solarsense_turret.ino   state machine, MQTT, LEDs, buzzer
+│   ├── diagram.json            Wokwi circuit      libraries.txt   wokwi.toml
+│   └── secrets.example.h       Wi-Fi / broker / CA for the real board
+├── vision/   vision_service.py  (YOLO, Ollama, Telegram, web server)   common.py  (MQTT profiles)
+├── dashboard/ index.html  app.js  style.css  vendor/mqtt.min.js
+├── nodered/  flows.json
+├── server/   docker-compose.yml  setup.sh  .env (secrets)  mosquitto/{config,certs}
+├── sim/      turret_sim.py  mini_broker.py  nodered_lite.py/.js
+└── docs/     workflow.html → SolarSense_Workflow.pdf</pre>
+
+</body>
+</html>

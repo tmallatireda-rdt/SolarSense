@@ -1,0 +1,373 @@
+[
+  {
+    "id": "ss_tab",
+    "type": "tab",
+    "label": "SolarSense",
+    "disabled": false,
+    "info": "Traitement (couche 3) de la station de détection: règles de décision + historique InfluxDB.\nConfiguration par variables d'environnement: MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_SUB, TOPIC_ROOT, INFLUX_URL, INFLUX_TOKEN, INFLUX_ORG, INFLUX_BUCKET."
+  },
+  {
+    "id": "ss_broker",
+    "type": "mqtt-broker",
+    "name": "SolarSense broker",
+    "broker": "${MQTT_HOST}",
+    "port": "${MQTT_PORT}",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "30",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "closeTopic": "",
+    "willTopic": "",
+    "credentials": {
+      "user": "${MQTT_USER}",
+      "password": "${MQTT_PASS}"
+    }
+  },
+  {
+    "id": "ss_cmt",
+    "type": "comment",
+    "z": "ss_tab",
+    "name": "SolarSense detection station – rules (cahier §6) + history (InfluxDB)",
+    "info": "",
+    "x": 250,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "ss_in",
+    "type": "mqtt in",
+    "z": "ss_tab",
+    "name": "all SolarSense topics",
+    "topic": "${MQTT_SUB}",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "ss_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 140,
+    "y": 180,
+    "wires": [
+      [
+        "ss_switch"
+      ]
+    ]
+  },
+  {
+    "id": "ss_switch",
+    "type": "switch",
+    "z": "ss_tab",
+    "name": "by topic",
+    "property": "topic",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "regex",
+        "v": "/status$",
+        "vt": "str",
+        "case": false
+      },
+      {
+        "t": "regex",
+        "v": "/event$",
+        "vt": "str",
+        "case": false
+      },
+      {
+        "t": "regex",
+        "v": "/vision$",
+        "vt": "str",
+        "case": false
+      },
+      {
+        "t": "regex",
+        "v": "/cmd$",
+        "vt": "str",
+        "case": false
+      },
+      {
+        "t": "regex",
+        "v": "/alert$",
+        "vt": "str",
+        "case": false
+      }
+    ],
+    "checkall": "false",
+    "repair": false,
+    "outputs": 5,
+    "x": 330,
+    "y": 180,
+    "wires": [
+      [
+        "ss_rate"
+      ],
+      [
+        "ss_event"
+      ],
+      [
+        "ss_rule5"
+      ],
+      [
+        "ss_cmd"
+      ],
+      [
+        "ss_alert"
+      ]
+    ]
+  },
+  {
+    "id": "ss_rate",
+    "type": "delay",
+    "z": "ss_tab",
+    "name": "max 2/s",
+    "pauseType": "rate",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "2",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": true,
+    "allowrate": false,
+    "outputs": 1,
+    "x": 520,
+    "y": 100,
+    "wires": [
+      [
+        "ss_status"
+      ]
+    ]
+  },
+  {
+    "id": "ss_status",
+    "type": "function",
+    "z": "ss_tab",
+    "name": "status → history",
+    "func": "// Station status (2 per second) -> history\nconst s = msg.payload;\nmsg.measurement = 'status';\nmsg.tags = { state: s.state };\nmsg.fields = { obj: !!s.obj, label: s.label, zone: s.zone, armed: s.armed, alarm: !!s.alarm,\n               light: s.light, sound: s.sound, night: s.night };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 700,
+    "y": 100,
+    "wires": [
+      [
+        "ss_influx"
+      ]
+    ]
+  },
+  {
+    "id": "ss_event",
+    "type": "function",
+    "z": "ss_tab",
+    "name": "events (detect/clear/armed)",
+    "func": "// Station events: detect, clear, armed, disarmed, tamper, alarm_off, ready, online\nconst e = msg.payload;\nif (e.type === 'detect') {\n  flow.set('detectId', Date.now());   // identifies this detection (one alarm per detection)\n  flow.set('detectZone', e.zone);\n}\nif (e.type === 'armed') flow.set('armed', true);\nif (e.type === 'disarmed') flow.set('armed', false);\nnode.status({ text: e.label ? `${e.type}: ${e.label} (${e.zone})` : e.type });\nmsg.measurement = 'event';\nmsg.tags = { type: e.type };\nmsg.fields = { label: e.label, zone: e.zone, armed: e.armed, night: e.night };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "// default state when Node-RED starts\nif (flow.get('armed') === undefined) flow.set('armed', true);",
+    "finalize": "",
+    "libs": [],
+    "x": 560,
+    "y": 160,
+    "wires": [
+      [
+        "ss_influx"
+      ]
+    ]
+  },
+  {
+    "id": "ss_rule5",
+    "type": "function",
+    "z": "ss_tab",
+    "name": "RULE 5 – alarm decision",
+    "func": "// RULE 5 (cahier des charges §6): alarm if the identified object is in the watch list.\n// Output 1 -> MQTT <root>/alert   Output 2 -> history\nconst v = msg.payload;\nif (v.desc === undefined) return [null, null];      // 5 Hz detection stream: ignored here (the ESP32 uses it)\n\nconst WATCH = /\\b(person|persons|people|man|men|woman|women|boy|boys|girl|girls|child|children|kid|kids|human|humans|player|players|personne|homme|femme|enfant|cat|cats|kitten|chat|chaton|dog|dogs|puppy|chien|bird|birds|oiseau|pigeon|sparrow|parrot|drone|quadcopter|horse|cow|sheep|goat|fox|rat|mouse|squirrel|bear|monkey)\\b/i;\nconst text = `${v.yolo || ''} ${v.desc || ''}`;\nconst m = text.match(WATCH);\nconst armed = flow.get('armed') !== false;\n// the AI result says which detection it belongs to (a slow answer can arrive after a newer one)\nconst detectId = v.detect_id ?? flow.get('detectId') ?? 0;\nconst alarmed = flow.get('alarmedDetections') || [];\nconst root = env.get('TOPIC_ROOT') || 'solarsense';\nconst base = { label: m ? m[1].toLowerCase() : (v.yolo || 'unknown'), desc: v.desc,\n               zone: v.zone ?? flow.get('detectZone'), snapshot: v.snapshot };\n\nlet alert;\nif (m && armed && !v.known && !alarmed.includes(detectId)) {   // known face (group member) -> no alarm\n  flow.set('alarmedDetections', [...alarmed, detectId].slice(-20));\n  alert = { topic: `${root}/alert`, payload: { level: 'alarm', ...base } };\n  node.status({ fill: 'red', shape: 'dot', text: `ALARM ${base.label}` });\n} else {\n  const reason = !m ? 'not in watch list' : (!armed ? 'disarmed' : (v.known ? 'known face' : 'already alarmed for this detection'));\n  alert = { topic: `${root}/alert`, payload: { level: 'info', reason, ...base } };\n  node.status({ fill: 'grey', shape: 'ring', text: `info: ${base.label} (${reason})` });\n}\nconst hist = { measurement: 'vision', tags: { yolo: v.yolo || 'unknown' },\n               fields: { conf: v.conf, desc: v.desc, stage: v.stage, latency_ms: v.latency_ms, zone: v.zone, known: v.known, snapshot: v.snapshot } };\nreturn [alert, hist];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 560,
+    "y": 230,
+    "wires": [
+      [
+        "ss_out",
+        "ss_dbg"
+      ],
+      [
+        "ss_influx"
+      ]
+    ]
+  },
+  {
+    "id": "ss_cmd",
+    "type": "function",
+    "z": "ss_tab",
+    "name": "commands (arm/disarm/alarm off)",
+    "func": "// Commands from the dashboard: {\"armed\":true|false} / {\"alarm\":\"off\"}\nconst c = msg.payload;\nif (typeof c.armed === 'boolean') flow.set('armed', c.armed);\nnode.status({ text: JSON.stringify(c) });\nmsg.measurement = 'cmd';\nmsg.tags = {};\nmsg.fields = { armed: c.armed, alarm: c.alarm };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 580,
+    "y": 290,
+    "wires": [
+      [
+        "ss_influx"
+      ]
+    ]
+  },
+  {
+    "id": "ss_alert",
+    "type": "function",
+    "z": "ss_tab",
+    "name": "alerts → history",
+    "func": "// Alerts (ours and anyone else's) -> history\nconst a = msg.payload;\nmsg.measurement = 'alert';\nmsg.tags = { level: a.level };\nmsg.fields = { label: a.label, desc: a.desc, zone: a.zone, reason: a.reason };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 550,
+    "y": 340,
+    "wires": [
+      [
+        "ss_influx"
+      ]
+    ]
+  },
+  {
+    "id": "ss_out",
+    "type": "mqtt out",
+    "z": "ss_tab",
+    "name": "publish alert",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "ss_broker",
+    "x": 830,
+    "y": 210,
+    "wires": []
+  },
+  {
+    "id": "ss_dbg",
+    "type": "debug",
+    "z": "ss_tab",
+    "name": "alerts",
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 820,
+    "y": 250,
+    "wires": []
+  },
+  {
+    "id": "ss_influx",
+    "type": "function",
+    "z": "ss_tab",
+    "name": "→ InfluxDB line protocol",
+    "func": "// Builds an InfluxDB v2 line-protocol write from msg.measurement / msg.tags / msg.fields.\n// No INFLUX_TOKEN (e.g. simulation without Docker) -> history is simply not stored.\nconst token = env.get('INFLUX_TOKEN');\nif (!token) return null;\nconst esc = s => String(s).replace(/[ ,=]/g, m => '\\\\' + m);\nconst fields = Object.entries(msg.fields || {})\n  .filter(([k, v]) => v !== undefined && v !== null && v !== '')\n  .map(([k, v]) => {\n    if (typeof v === 'number' || typeof v === 'boolean') return `${esc(k)}=${v}`;\n    return `${esc(k)}=\"${String(v).replace(/[\"\\\\]/g, m => '\\\\' + m)}\"`;\n  });\nif (!fields.length) return null;\nconst tags = Object.entries(msg.tags || {})\n  .filter(([k, v]) => v !== undefined && v !== null && v !== '')\n  .map(([k, v]) => `,${esc(k)}=${esc(v)}`).join('');\nconst url = env.get('INFLUX_URL') || 'http://influxdb:8086';\nconst org = encodeURIComponent(env.get('INFLUX_ORG') || 'solarsense');\nconst bucket = encodeURIComponent(env.get('INFLUX_BUCKET') || 'detections');\nreturn {\n  url: `${url}/api/v2/write?org=${org}&bucket=${bucket}&precision=ms`,\n  method: 'POST',\n  headers: { Authorization: 'Token ' + token, 'Content-Type': 'text/plain; charset=utf-8' },\n  payload: `${msg.measurement}${tags} ${fields.join(',')} ${Date.now()}`\n};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 960,
+    "y": 160,
+    "wires": [
+      [
+        "ss_http"
+      ]
+    ]
+  },
+  {
+    "id": "ss_http",
+    "type": "http request",
+    "z": "ss_tab",
+    "name": "InfluxDB write",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": true,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 1170,
+    "y": 160,
+    "wires": [
+      [
+        "ss_httpok"
+      ]
+    ]
+  },
+  {
+    "id": "ss_httpok",
+    "type": "switch",
+    "z": "ss_tab",
+    "name": "error?",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "neq",
+        "v": "204",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 1,
+    "x": 1330,
+    "y": 160,
+    "wires": [
+      [
+        "ss_httperr"
+      ]
+    ]
+  },
+  {
+    "id": "ss_httperr",
+    "type": "debug",
+    "z": "ss_tab",
+    "name": "InfluxDB errors",
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "statusCode",
+    "statusType": "msg",
+    "x": 1490,
+    "y": 160,
+    "wires": []
+  }
+]

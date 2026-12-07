@@ -1,0 +1,192 @@
+SolarSense - how to run everything
+PFM IoT - Groupe 5 - FSSM Marrakech 2026/2027
+==================================================================
+
+All commands are run from the project folder:
+
+    cd ~/Documents/9raya/iot/projects
+
+
+------------------------------------------------------------------
+0. WHAT RUNS WHERE
+------------------------------------------------------------------
+
+  PC (Linux)   : Docker (Mosquitto + Node-RED + InfluxDB)
+                 + Python service (cameras, YOLO, AI, dashboard on port 5000)
+  ESP8266      : the detection station (LEDs, ARM button, FLASH button)
+  Phone        : the camera, with the "IP Webcam" app (optional)
+
+  The PC, the board and the phone must be on the same Wi-Fi.
+  The ESP8266 only works on 2.4 GHz Wi-Fi.
+
+
+------------------------------------------------------------------
+1. FIRST TIME ONLY (on a new PC)
+------------------------------------------------------------------
+
+  1) Python environment:
+
+       python3 -m venv .venv
+       .venv/bin/pip install -r requirements.txt
+
+  2) Server (passwords, TLS certificates, Docker containers):
+
+       cd server && ./setup.sh && cd ..
+
+     This creates server/.env with all the passwords.
+     Dashboard login = admin / DASH_PASS (written in server/.env).
+
+  Docker without sudo: if "docker ps" says "permission denied", log out
+  and log in again once (or prefix the docker commands with: sg docker -c "...").
+
+
+------------------------------------------------------------------
+2. QUICKEST DEMO - NO HARDWARE, NO DOCKER
+------------------------------------------------------------------
+
+       ./run_sim.sh
+
+  Then open http://localhost:5000
+  A simulated intruder walks past the simulated camera every 20 s
+  (PERIOD=8 ./run_sim.sh for more action). Ctrl+C to stop.
+
+
+------------------------------------------------------------------
+3. NORMAL RUN - REAL ESP8266 STATION
+------------------------------------------------------------------
+
+  1) Plug the ESP8266 into the PC (USB). The program is already on it.
+     At start-up the LEDs flash one after the other, then the "armed"
+     LED (D1) stays on.
+
+  2) Start everything on the PC (pick ONE line):
+
+       SOURCE=sim ./run_wokwi.sh                              simulated camera
+       SOURCE=http://<phone-ip>:8080/video ./run_wokwi.sh     phone camera
+       ./run_wokwi.sh                                         laptop webcam
+
+     Do NOT add BRIDGE=0: the board currently talks through the public
+     broker, and the bridge copies its messages to our server.
+
+  3) Open the dashboard: http://localhost:5000  (login admin / DASH_PASS)
+     From a phone on the same Wi-Fi: http://<pc-ip>:5000
+
+  4) Stop: Ctrl+C in the terminal (the Docker containers keep running,
+     that is normal).
+
+  Other services (on the PC only):
+     Node-RED  http://localhost:1880   (admin / NODERED_ADMIN_PASS)
+     InfluxDB  http://localhost:8086
+
+
+------------------------------------------------------------------
+4. USING THE STATION
+------------------------------------------------------------------
+
+  LED D1 (white/green) on ............ armed
+  LED D2 (yellow) blinking ........... something is seen
+  LED D2 on .......................... detection confirmed
+  D1 + D2 blinking in turn ........... ALARM (also the red LED on D5 if wired)
+  Small blue LED blinking long ....... no Wi-Fi
+
+  ARM button (D7) .................... arm / disarm
+  FLASH button (on the board) ........ stop the alarm
+  Dashboard buttons .................. Arm / Disarm / Stop the alarm
+
+  The alarm stops by itself after 30 s.
+  With SOURCE=sim the camera always "sees" someone: disarm to stop the alarms.
+
+  Phone camera: open IP Webcam, scroll down, "Start server", and read the
+  address at the bottom of the screen (e.g. 192.168.1.23:8080).
+  More cameras can be added from the dashboard, under the video.
+
+
+------------------------------------------------------------------
+5. WIRING
+------------------------------------------------------------------
+
+  See docs/SolarSense_ESP8266_Wiring.pdf (drawing + hole-by-hole table).
+
+     D1 -> 220 ohm -> LED long leg ; short leg -> GND
+     D2 -> 220 ohm -> LED long leg ; short leg -> GND
+     D5 -> 220 ohm -> red LED (optional)
+     D7 -> button -> GND (use two diagonal legs of the button)
+     D6 -> buzzer + (optional), buzzer - -> GND
+
+  Unplug USB before changing wires. Never connect VIN / 5V / 3V3 to a pin.
+
+
+------------------------------------------------------------------
+6. FLASHING THE BOARD AGAIN (only if the code changes)
+------------------------------------------------------------------
+
+  1) Wi-Fi settings (writes firmware/solarsense_node/secrets.h):
+
+       ./firmware/make_secrets.sh --public "WiFi name" "WiFi password"
+
+     (--public = public broker + bridge; works on a phone hotspot.
+      Without --public = our broker over TLS, needs a normal router.)
+
+  2) Compile and upload:
+
+       cd firmware/solarsense_node
+       arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 --upload -p /dev/ttyUSB0 .
+       cd ../..
+
+     Arduino IDE instead: board "NodeMCU 1.0 (ESP-12E Module)", port
+     /dev/ttyUSB0, libraries PubSubClient + ArduinoJson.
+
+  3) Check it: Serial Monitor at 115200 baud should show
+       Wi-Fi OK -> MQTT connected -> [event] ready
+
+  ESP32 board instead: same sketch, board "ESP32 Dev Module"
+  (fqbn esp32:esp32:esp32). If the upload hangs on "Connecting...",
+  run ./firmware/flash_manual.sh and hold BOOT, tap EN, release BOOT.
+  Quick board test: firmware/board_test/board_test.ino
+
+
+------------------------------------------------------------------
+7. WOKWI (simulated station)
+------------------------------------------------------------------
+
+  1) On wokwi.com, new ESP32 project.
+  2) Paste firmware/solarsense_node/solarsense_node.ino and diagram.json,
+     add the libraries PubSubClient and ArduinoJson.
+  3) On the PC: ./run_wokwi.sh   then press the green play button in Wokwi.
+
+
+------------------------------------------------------------------
+8. PROBLEMS
+------------------------------------------------------------------
+
+  Dashboard says "HORS LIGNE / OFFLINE"
+     -> the board is unplugged, has no Wi-Fi, or the bridge is not running
+        (did you add BRIDGE=0 by mistake?).
+
+  The PC changed network (new IP address)
+     -> server/make_certs.sh && docker restart solarsense-mosquitto
+        then redo step 6 (make_secrets.sh) if you use TLS mode.
+
+  "Port 1883 is used by the offline simulation"
+     -> stop ./run_sim.sh first (Ctrl+C in its terminal).
+
+  Upload fails: "No serial data received"
+     -> data USB cable (not a charge-only cable), close the Serial Monitor,
+        hold BOOT during "Connecting...". If the board gets hot: unplug it.
+
+  The phone camera does not show
+     -> phone and PC on the same Wi-Fi; a phone hotspot often blocks
+        devices from seeing each other.
+
+  Logs: sim/logs/bridge.log  and  sim/logs/vision.log
+
+
+------------------------------------------------------------------
+9. REPORT AND DOCUMENTS
+------------------------------------------------------------------
+
+  docs/PFM_IoT_Groupe5.pdf             project report
+  docs/SolarSense_ESP8266_Wiring.pdf   wiring
+  Rebuild them:
+       python3 docs/rapport_src/build_rapport.py
+       python3 docs/wiring_src/build_wiring.py   (then print wiring.html with Chrome)

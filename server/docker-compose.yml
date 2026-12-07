@@ -1,0 +1,56 @@
+# SolarSense backend: MQTT broker + rules engine + time-series history
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: solarsense-mosquitto
+    ports:
+      - "127.0.0.1:1883:1883"   # plain MQTT: this PC only (Node-RED uses it inside Docker)
+      - "8883:8883"   # MQTT over TLS (ESP32, Python service)
+      - "9001:9001"   # MQTT over WebSockets (web dashboard)
+      - "9443:9443"   # MQTT over secure WebSockets (dashboard in --https mode)
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/certs:/mosquitto/certs:ro
+      - mosq-data:/mosquitto/data
+    restart: unless-stopped
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: solarsense-influxdb
+    ports: ["127.0.0.1:8086:8086"]   # database: this PC only
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASS}
+      DOCKER_INFLUXDB_INIT_ORG: solarsense
+      DOCKER_INFLUXDB_INIT_BUCKET: detections
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN}
+    volumes: [influx-data:/var/lib/influxdb2]
+    restart: unless-stopped
+
+  nodered:
+    image: nodered/node-red:4.0
+    container_name: solarsense-nodered
+    ports: ["127.0.0.1:1880:1880"]   # rules editor: this PC only (+ login, see settings.js)
+    volumes:
+      - ../nodered:/data          # flows.json lives in the git repo
+    environment:
+      TZ: Africa/Casablanca
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USER: nodered
+      MQTT_PASS: ${MQTT_NODERED_PASS}
+      TOPIC_ROOT: solarsense
+      MQTT_SUB: "solarsense/#"
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: solarsense
+      INFLUX_BUCKET: detections
+    depends_on: [mosquitto, influxdb]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach the Python service (Flask :5000) on the PC
+    restart: unless-stopped
+
+volumes:
+  mosq-data: {}
+  influx-data: {}

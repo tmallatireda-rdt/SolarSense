@@ -1,0 +1,7 @@
+model,image,expected,correct,seconds,answer
+moondream,bird_1.jpg,bird,1,22.1,"A small gray and yellow bird is perched on a thin, brown branch."
+moondream,bus_street.jpg,bus,1,32.35,"The image shows a blue and white bus parked on a street, with a sign on top that reads ""CERO EMISÁNES""."
+moondream,cat_1.jpg,cat,1,32.0,A ginger cat with striking green eyes is the main subject of the image.
+moondream,dog_1.jpg,dog,1,31.86,"A light brown dog is standing on a lush green lawn, facing to the right side of the image."
+moondream,horse_1.jpg,horse,1,31.9,"In the image, there are two horses standing in a field."
+moondream,person_zidane.jpg,person,1,32.05,"The image shows two men in suits, one wearing a black suit and the other a gray suit, standing on a soccer field."

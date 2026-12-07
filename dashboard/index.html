@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SolarSense – Détection</title>
+  <link rel="icon" href="solarsense_shield_radar_logo.png">
+  <link rel="stylesheet" href="style.css">
+  <!-- MQTT.js 5.10.1, bundled so the dashboard works on a LAN without internet -->
+  <script src="vendor/mqtt.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img class="logo" src="solarsense_shield_radar_logo.png" alt="">
+      <div>
+        <h1>SolarSense</h1>
+        <small data-i18n="subtitle">Station de détection d'intrusion · Groupe 5</small>
+      </div>
+    </div>
+    <div class="badges">
+      <span id="b-conn" class="badge off">MQTT…</span>
+      <span id="b-armed" class="badge">–</span>
+      <span id="b-light" class="badge">☀ –</span>
+      <span id="b-sound" class="badge">🔊 –</span>
+      <button id="lang" class="lang" title="Français / English">EN</button>
+    </div>
+  </header>
+
+  <div id="alarm-banner" hidden>🚨 <span data-i18n="alarm">ALARME</span> : <span id="alarm-text"></span>
+    <button data-cmd='{"alarm":"off"}' data-i18n="alarm_off">Couper l'alarme</button>
+  </div>
+
+  <main>
+    <section class="card station-card">
+      <h2><span data-i18n="area">Zone surveillée</span> <small id="station-info">–</small></h2>
+
+      <div id="state" class="state watch">
+        <div class="state-dot"></div>
+        <div>
+          <div id="state-title" class="state-title">–</div>
+          <div id="state-sub" class="state-sub">–</div>
+        </div>
+      </div>
+
+      <div class="zones" aria-label="zones">
+        <div class="zone" id="z-left"><span data-i18n="z_left">Gauche</span><b></b></div>
+        <div class="zone" id="z-center"><span data-i18n="z_center">Centre</span><b></b></div>
+        <div class="zone" id="z-right"><span data-i18n="z_right">Droite</span><b></b></div>
+      </div>
+
+      <div class="tiles">
+        <div class="tile"><small data-i18n="t_detect">Détections (session)</small><b id="n-detect">0</b></div>
+        <div class="tile"><small data-i18n="t_alarms">Alarmes (session)</small><b id="n-alarm">0</b></div>
+        <div class="tile"><small data-i18n="t_last">Dernière détection</small><b id="last-detect">–</b></div>
+      </div>
+
+      <div class="controls">
+        <button class="ok" data-cmd='{"armed":true}' data-i18n="arm">Armer</button>
+        <button class="warn" data-cmd='{"armed":false}' data-i18n="disarm">Désarmer</button>
+        <button class="danger" data-cmd='{"alarm":"off"}' data-i18n="alarm_off">Couper l'alarme</button>
+      </div>
+    </section>
+
+    <section class="card video-card">
+      <h2 data-i18n="video">Vidéo en direct</h2>
+      <div id="cam-grid" class="cam-grid">
+        <div class="video-wrap" id="video-placeholder-wrap">
+          <div id="video-placeholder" data-i18n="video_none">Vidéo disponible quand le tableau de bord est servi par le service vision (port 5000).</div>
+        </div>
+      </div>
+      <form id="cam-form" class="cam-form" hidden autocomplete="off">
+        <label for="cam-ip" data-i18n="cam_label">Ajouter une caméra (adresse IP)</label>
+        <div class="cam-row">
+          <input id="cam-ip" class="cam-ip" type="text" inputmode="decimal" spellcheck="false" placeholder="192.168.1.23:8080" required>
+          <input id="cam-name" class="cam-name" type="text" spellcheck="false" maxlength="40" data-i18n-ph="cam_name_ph" placeholder="Nom (optionnel)">
+          <button type="submit" class="cam-connect" data-i18n="cam_add">Ajouter</button>
+          <button type="button" id="cam-webcam" class="cam-alt" data-i18n="cam_webcam">Webcam PC</button>
+        </div>
+        <div id="cam-status" class="cam-status muted"></div>
+      </form>
+      <div class="ai">
+        <div class="ai-head">
+          <h3 data-i18n="ai">Identification IA</h3>
+          <span id="ai-latency" class="muted">–</span>
+        </div>
+        <p id="ai-desc" class="ai-desc" data-i18n="ai_wait">En attente d'une détection…</p>
+        <p class="muted">YOLO : <b id="ai-yolo">–</b> · <span data-i18n="conf">confiance</span> <b id="ai-conf">–</b></p>
+        <img id="ai-snap" alt="snapshot" hidden>
+      </div>
+    </section>
+
+    <section class="card history-card">
+      <h2 data-i18n="history">Historique</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th data-i18n="h_time">Heure</th><th data-i18n="h_type">Type</th><th data-i18n="h_detail">Détail</th></tr></thead>
+          <tbody id="history"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer id="footer">–</footer>
+  <script src="app.js"></script>
+</body>
+</html>

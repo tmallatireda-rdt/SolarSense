@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Cahier des charges SolarSense</title>
+<style>
+  @page { size: A4; margin: 9mm 14mm 8mm 14mm; }
+  body { margin:0; font-family: "Liberation Serif", "Times New Roman", serif; color:#000; font-size:10pt; line-height:1.17; background:#fff; }
+  .top { display:flex; justify-content:space-between; align-items:flex-start; font-size:9.5pt; }
+  .top img { height:36px; }
+  .top .r { text-align:right; }
+  h1 { text-align:center; font-size:15pt; margin:8px 0 2px; text-decoration:underline; }
+  .projet { text-align:center; font-size:11pt; margin:0 0 6px; }
+  .info { font-size:10pt; margin:0 0 4px; }
+  .info td { padding:0 10px 0 0; vertical-align:top; }
+  h2 { font-size:11.5pt; margin:6px 0 2px; }
+  h3 { font-size:10.5pt; margin:3px 0 1px; text-decoration:underline; font-weight:normal; }
+  p { margin:0 0 3px; text-align:justify; }
+  ul { margin:1px 0 2px 0; padding-left:22px; }
+  li { margin:0; }
+  table.t { width:100%; border-collapse:collapse; font-size:10pt; margin:3px 0; }
+  table.t td, table.t th { border:1px solid #000; padding:2px 5px; vertical-align:top; text-align:left; }
+  table.t th { background:#d9d9d9; }
+  table.arch td { width:25%; font-size:9.6pt; }
+  .note { font-size:9.6pt; margin:1px 0 3px; }
+  table.cols { width:100%; border-collapse:collapse; }
+  table.cols td { width:50%; vertical-align:top; padding:0 8px 0 0; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div><img src="../../UCA-FSSM.png" alt="FSSM"><br>Université Cadi Ayyad<br>Faculté des Sciences Semlalia – Marrakech</div>
+  <div class="r">Module : Internet des Objets (IoT)<br>Filière SI – 3ème année Licence<br>Année universitaire 2026/2027<br>Pr. GRIF, Pr. SATIF, Pr. ABOUHILAL</div>
+</div>
+
+<h1>Cahier des charges</h1>
+<div class="projet"><b>Projet : SolarSense</b> – radar IoT de détection d'objets volants</div>
+
+<table class="info">
+  <tr><td><b>Groupe :</b> 5</td><td><b>Chef de projet :</b> Adnane Erraoufi</td></tr>
+  <tr><td colspan="2"><b>Membres :</b> Adnane Erraoufi (2415821), Charaf Eddine Naai (2331132), Reda Tmallati (2416845)</td></tr>
+  <tr><td colspan="2"><b>Modalité :</b> hybride (montage réel + simulation Wokwi)</td></tr>
+</table>
+
+<h2>1. Besoin</h2>
+<p>Certaines zones comme les toits, les installations de panneaux solaires ou les terrains privés peuvent être survolées par des petits drones ou des oiseaux. Surveiller ça à l'œil est difficile, surtout la nuit. Notre idée est de faire un petit radar qui balaye la zone, détecte un objet, vérifie avec d'autres capteurs que c'est bien un intrus (chaleur, bruit d'hélices) puis déclenche une alarme, envoie une notification push sur le téléphone et affiche la position de l'objet sur une page web en temps réel. C'est un prototype à échelle réduite : le HC-SR04 a une portée d'environ 4 m, un vrai système utiliserait plutôt un radar ou un lidar.</p>
+
+<p><b>Pourquoi hybride :</b> on réalise le circuit (ESP32, capteurs, actionneurs) en réel, et on le simule aussi sur Wokwi pour tester le code avant le montage et avoir une démo de secours. Le traitement (Node-RED, InfluxDB) et l'application tournent sur PC / cloud. Le lien entre les deux parties est le broker MQTT : le montage réel et la simulation publient sur les mêmes topics, donc le reste de la chaîne est identique.</p>
+
+<table class="cols"><tr><td><h3>Besoins fonctionnels :</h3>
+<ul>
+  <li>mesurer la distance et l'angle de l'objet (15° à 165°) ;</li>
+  <li>détecter un corps chaud et le bruit des hélices ;</li>
+  <li>allumer le buzzer et la LED rouge en cas d'intrusion ;</li>
+  <li>afficher le radar en temps réel et l'historique ;</li>
+  <li>envoyer une notification push, et pouvoir armer / désarmer le système ou couper l'alarme à distance.</li>
+</ul></td><td><h3>Besoins non fonctionnels :</h3>
+<ul>
+  <li>temps de réaction détection → alerte &lt; 2 s ;</li>
+  <li>éviter les fausses alertes en combinant plusieurs capteurs ;</li>
+  <li>communication sécurisée (mot de passe + TLS) ;</li>
+  <li>interface simple, utilisable sur PC et sur téléphone ;</li>
+  <li>code commenté et mis sur GitHub avec un README.</li>
+</ul></td></tr></table>
+
+<h2>2. Architecture prévue (4 couches)</h2>
+<table class="t arch">
+  <tr><th>1. Perception</th><th>2. Passerelle / réseau</th><th>3. Traitement</th><th>4. Application</th></tr>
+  <tr>
+    <td>Capteurs : ultrason HC-SR04 monté sur un servo (distance + angle), PIR (chaleur), microphone (bruit).<br>Actionneurs : buzzer, LED rouge et verte, servomoteur.</td>
+    <td>ESP32 (Wi-Fi) qui récupère les mesures et les envoie en MQTT (format JSON) vers un broker (HiveMQ Cloud ou Mosquitto).</td>
+    <td>Node-RED applique les règles, appelle le modèle d'IA et enregistre les données dans InfluxDB. Il renvoie les commandes à l'ESP32 par MQTT.</td>
+    <td>Dashboard web : radar en temps réel, historique (Grafana), notifications push, boutons armer/désarmer et couper l'alarme.</td>
+  </tr>
+</table>
+
+<p><b>Protocole :</b> on a choisi MQTT parce qu'il est léger, fonctionne en publish/subscribe et convient bien au temps réel sur un ESP32. Topics prévus : <i>solarsense/radar</i> (angle, distance), <i>solarsense/sensors</i> (PIR, son), <i>solarsense/alert</i> et <i>solarsense/cmd</i>.</p>
+<p><b>Règle de décision :</b> on considère qu'il y a intrusion si distance &lt; seuil ET (PIR = 1 OU niveau sonore &gt; seuil). Dans ce cas on déclenche l'alarme et la notification.</p>
+<p><b>Partie IA (bonus) :</b> à chaque détection, un modèle de machine learning (arbre de décision / random forest avec scikit-learn) classe l'objet en <i>drone</i>, <i>oiseau</i> ou <i>fausse alerte</i>. Il utilise la distance, la vitesse de l'objet, sa taille approximative (nombre d'angles), le PIR et le niveau sonore. Le modèle est entraîné sur des données qu'on enregistre nous-mêmes et tourne dans une petite API Python (Flask) appelée par Node-RED. Seul un drone déclenche l'alarme ; les oiseaux sont juste enregistrés et les fausses alertes ignorées. Le résultat (classe + % de confiance) s'affiche sur le dashboard et dans la notification. On évaluera le modèle avec le taux de bonnes classifications (accuracy) et une matrice de confusion. Si le modèle n'est pas disponible, la règle à seuils reste active.</p>
+<p><b>Stockage :</b> InfluxDB, pour garder les mesures avec leur date/heure et l'historique des détections.</p>
+<p><b>Sécurité :</b> broker MQTT avec identifiant/mot de passe et chiffrement TLS (port 8883), dashboard protégé par mot de passe, seuls les utilisateurs autorisés peuvent envoyer des commandes.</p>
+
+<h2>3. Matériel et outils</h2>
+<table class="t">
+  <tr><th style="width:20%">Catégorie</th><th>Détail</th></tr>
+  <tr><td>Microcontrôleur</td><td>ESP32 DevKit (Wi-Fi intégré)</td></tr>
+  <tr><td>Capteurs</td><td>Ultrason HC-SR04, PIR HC-SR501, module microphone KY-038 ou MAX4466 (sur Wokwi on utilisera un potentiomètre pour simuler le niveau sonore)</td></tr>
+  <tr><td>Actionneurs</td><td>Servomoteur SG90, buzzer, LED rouge et LED verte (+ résistances 220 Ω)</td></tr>
+  <tr><td>Autres</td><td>Breadboard, fils de connexion, câble USB</td></tr>
+  <tr><td>Logiciels</td><td>Wokwi, Arduino IDE / PlatformIO, broker MQTT (HiveMQ Cloud ou Mosquitto), Node-RED + Dashboard, InfluxDB + Grafana, ntfy (notifications push), Python + scikit-learn + Flask (IA), GitHub</td></tr>
+</table>
+
+</body>
+</html>

@@ -1,0 +1,9 @@
+# SolarSense PC software (python -m venv .venv && .venv/bin/pip install -r requirements.txt)
+paho-mqtt>=2.1
+flask>=3.0
+requests>=2.31
+numpy>=1.26
+opencv-python>=4.9       # camera, YOLO input, video panel (optional for the simulation)
+ultralytics>=8.3         # YOLOv8n  (install CPU torch first, see README2.md §0)
+torchvision              # EfficientNet-B0 for the light stage 2 (comes with the CPU torch install)
+ollama>=0.4              # local vision LLM client (optional: --stage2 llm)

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SolarSense Laptop Camera Guide</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  :root { --ink:#17201d; --muted:#5d6b66; --line:#cfd8d4; --acc:#0f7a55; --soft:#eef4f1; --warn:#fff6e0; }
+  * { box-sizing: border-box; }
+  body { font: 10.2pt/1.45 "Noto Sans","DejaVu Sans",Arial,sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  h2 { font-size: 13pt; margin: 15px 0 6px; padding-bottom: 3px; border-bottom: 2px solid var(--acc); color: #0c3d2c; break-after: avoid; }
+  h3 { font-size: 10.8pt; margin: 9px 0 3px; color: #0c3d2c; break-after: avoid; }
+  p { margin: 4px 0 6px; }
+  .sub { color: var(--muted); font-size: 10.5pt; }
+  .head { border-left: 6px solid var(--acc); padding: 2px 0 2px 14px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 8px; font-size: 9.3pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 3.5px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  code { font-family: "DejaVu Sans Mono",monospace; font-size: 8.7pt; background: #f2f5f4; padding: 0 3px; border-radius: 3px; }
+  pre { font-family: "DejaVu Sans Mono",monospace; font-size: 8.5pt; background: #f5f7f6; border: 1px solid var(--line);
+        border-radius: 4px; padding: 6px 9px; margin: 4px 0 8px; white-space: pre-wrap; break-inside: avoid; }
+  ol, ul { margin: 4px 0 8px; padding-left: 20px; } li { margin: 3px 0; }
+  .note { background: var(--warn); border: 1px solid #ecd9a0; border-radius: 5px; padding: 5px 9px; margin: 6px 0; break-inside: avoid; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: #fbfcfc; break-inside: avoid; }
+  figure { margin: 6px 0 4px; break-inside: avoid; } figcaption { font-size: 8.6pt; color: var(--muted); }
+  svg text { font-family: "Noto Sans","DejaVu Sans",Arial,sans-serif; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>Run the SolarSense simulation with the laptop camera</h1>
+  <div class="sub">Real camera + real AI, simulated turret · PFM IoT · Groupe 5 · FSSM Marrakech 2026/2027</div>
+</div>
+
+<p>This mode is a <b>hybrid</b> (accepted by the énoncé, §4): the <b>camera and the AI are real</b>; the <b>turret (ultrasonic sensor, servo, LEDs, buzzer) is simulated</b> by a Python program that behaves like the ESP32 firmware. Everything else is the real chain: MQTT → decision rules (the real <code>flows.json</code> code) → dashboard. No ESP32, no Docker, no internet needed after the install.</p>
+
+<figure>
+<svg viewBox="0 0 760 215" width="100%">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10z" fill="#5d6b66"/></marker></defs>
+  <g font-size="11" text-anchor="middle">
+    <rect x="10" y="20" width="150" height="62" rx="7" fill="#e6f3ec" stroke="#0f7a55"/>
+    <text x="85" y="42" font-weight="700">Laptop webcam</text><text x="85" y="58" fill="#5d6b66">REAL</text><text x="85" y="72" fill="#5d6b66" font-size="9.5">image source</text>
+    <rect x="10" y="130" width="150" height="62" rx="7" fill="#fdecd8" stroke="#c98a12"/>
+    <text x="85" y="152" font-weight="700">Virtual turret</text><text x="85" y="168" fill="#5d6b66">SIMULATED</text><text x="85" y="182" fill="#5d6b66" font-size="9.5">sim/turret_sim.py</text>
+    <rect x="215" y="20" width="160" height="62" rx="7" fill="#e6f3ec" stroke="#0f7a55"/>
+    <text x="295" y="40" font-weight="700">Vision service</text><text x="295" y="56" fill="#5d6b66" font-size="9.5">YOLOv8n (what is it?)</text><text x="295" y="70" fill="#5d6b66" font-size="9.5">+ face / EfficientNet</text>
+    <rect x="270" y="75" width="0" height="0"/>
+    <rect x="270" y="130" width="110" height="62" rx="7" fill="#eef1f8" stroke="#3b6fb6"/>
+    <text x="325" y="156" font-weight="700">MQTT broker</text><text x="325" y="172" fill="#5d6b66" font-size="9.5">sim/mini_broker.py</text>
+    <rect x="425" y="130" width="140" height="62" rx="7" fill="#eef1f8" stroke="#3b6fb6"/>
+    <text x="495" y="152" font-weight="700">Decision rules</text><text x="495" y="168" fill="#5d6b66" font-size="9.5">flows.json, rule 5</text><text x="495" y="182" fill="#5d6b66" font-size="9.5">(nodered_lite)</text>
+    <rect x="610" y="20" width="140" height="172" rx="7" fill="#fff" stroke="#17201d"/>
+    <text x="680" y="90" font-weight="700">Dashboard</text><text x="680" y="107" fill="#5d6b66" font-size="9.5">localhost:5000</text>
+    <text x="680" y="123" fill="#5d6b66" font-size="9.5">radar · video · AI</text><text x="680" y="137" fill="#5d6b66" font-size="9.5">history · buttons</text>
+  </g>
+  <g stroke="#5d6b66" stroke-width="1.8" fill="none" marker-end="url(#a)">
+    <line x1="160" y1="51" x2="215" y2="51"/>
+    <line x1="160" y1="161" x2="270" y2="161"/>
+    <line x1="325" y1="130" x2="300" y2="84"/>
+    <line x1="380" y1="161" x2="425" y2="161"/>
+    <line x1="565" y1="161" x2="610" y2="161"/>
+    <line x1="375" y1="51" x2="610" y2="51"/>
+  </g>
+  <text x="490" y="44" font-size="9.5" fill="#5d6b66" text-anchor="middle">video + AI result (MJPEG, MQTT)</text>
+  <text x="240" y="121" font-size="9.5" fill="#5d6b66">lock event</text>
+</svg>
+<figcaption>Figure 1 – When the virtual turret locks on a target, the vision service takes the <i>current webcam frame</i>, identifies what is in it, and publishes the result; the rules decide whether to raise the alarm.</figcaption>
+</figure>
+
+<h2>1. Requirements</h2>
+<ul>
+  <li><b>A laptop with a working webcam</b> (Linux: it must appear as <code>/dev/video0</code>; check with <code>ls /dev/video*</code>). Close any other program using it (Zoom, Cheese…).</li>
+  <li><b>Python 3.10+</b> and <b>Node.js 18+</b> (<code>python3 --version</code>, <code>node --version</code>).</li>
+  <li>About <b>3 GB</b> of disk and internet <b>for the first install only</b> (PyTorch and the AI models).</li>
+  <li>The project folder (<code>SolarSense/</code>).</li>
+</ul>
+
+<h2>2. One-time installation</h2>
+<p>In a terminal, inside the project folder:</p>
+<pre># 1) virtual environment
+python3 -m venv .venv
+
+# 2) CPU-only PyTorch first (much smaller than the default build), then the rest
+.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -r requirements.txt
+
+# 3) YOLOv8n weights (6 MB) – skip if vision/yolov8n.pt already exists
+.venv/bin/python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')" &amp;&amp; mv yolov8n.pt vision/</pre>
+<p>On Windows use <code>py -m venv .venv</code> and <code>.venv\Scripts\pip</code> / <code>.venv\Scripts\python</code> instead.</p>
+<div class="note"><b>Face models.</b> <code>vision/models/</code> must contain <code>face_detection_yunet_2023mar.onnx</code> and <code>face_recognition_sface_2021dec.onnx</code> (they are in the project). The EfficientNet weights download themselves on the first run (needs internet once).</div>
+
+<h2>3. Start the simulation with the camera</h2>
+<h3>3.1 One command (Linux / macOS)</h3>
+<pre>SOURCE=0 PERIOD=10 ./run_sim.sh</pre>
+<ul>
+  <li><code>SOURCE=0</code> = first webcam (use <code>1</code> if you have two; <code>ls /dev/video*</code> lists them).</li>
+  <li><code>PERIOD=10</code> = an intruder walks into the virtual turret's field every 10 s (default 20 s).</li>
+  <li><code>Ctrl+C</code> stops everything. Logs are in <code>sim/logs/</code>.</li>
+</ul>
+<p>Then open <b>http://localhost:5000</b>. The first start takes about 10 s while the models load.</p>
+
+<h3>3.2 Step by step (any system, 4 terminals)</h3>
+<pre># terminal 1 – MQTT broker
+SOLARSENSE_PROFILE=local .venv/bin/python sim/mini_broker.py
+# terminal 2 – decision rules
+SOLARSENSE_PROFILE=local .venv/bin/python sim/nodered_lite.py
+# terminal 3 – camera + AI + dashboard
+SOLARSENSE_PROFILE=local .venv/bin/python vision/vision_service.py --source 0
+# terminal 4 – virtual turret
+SOLARSENSE_PROFILE=local .venv/bin/python sim/turret_sim.py --period 10</pre>
+<p>Windows PowerShell: set the variable first with <code>$env:SOLARSENSE_PROFILE="local"</code>, and use <code>.venv\Scripts\python</code>.</p>
+
+<h2>4. What you should see</h2>
+<table>
+  <tr><th style="width:30%">When</th><th>On the dashboard</th></tr>
+  <tr><td>Right after start</td><td>The webcam image in "Vidéo en direct" with boxes around everything YOLO recognises (yellow = ignored, red = target); badge "MQTT connecté"</td></tr>
+  <tr><td>First ~15 s</td><td>Virtual turret calibrates (2 sweeps), then <i>patrouille</i></td></tr>
+  <tr><td>Every <code>PERIOD</code> s</td><td>An intruder appears: red radar sweep, badge <b>SUIVI</b> (the turret tracks it)</td></tr>
+  <tr><td>~0.2 s after the lock</td><td>"Identification IA": <b>person (face visible)</b> or the object class, with the confidence. A person not enrolled → <b>ALARME</b> (red banner, entry in the history)</td></tr>
+  <tr><td>Few seconds later</td><td>"Lost" event, then back to patrol</td></tr>
+</table>
+<p><b>Try this:</b> sit in front of the camera, then hold up a phone, a bottle or a cup. The AI reports what is in the frame at the moment of the lock. Press <b>Désarmer</b>: the turret stops locking. <b>Armer</b> re-arms it, <b>Couper l'alarme</b> silences it.</p>
+<div class="note"><b>Important to explain at the defence.</b> The <i>distance and angle</i> come from the simulated turret, but <i>what the object is</i> comes from your real camera. In the simulation, the virtual intruder and the webcam are not physically linked: the AI looks at whatever is in front of the laptop when the lock happens. On the real hardware, the ESP32-CAM is mounted on the turret and points at the same target.</div>
+
+<h2>5. Do not alarm on yourself: enrol the group's faces</h2>
+<p>People whose face is enrolled are recognised as "known" and do not raise the alarm. Stop the vision service first (it uses the same camera), then:</p>
+<pre>.venv/bin/python vision/enroll_face.py Reda        # look at the camera, turn your head slightly
+.venv/bin/python vision/enroll_face.py Adnane      # repeat for each member</pre>
+<p>It saves 5 photos in <code>vision/faces/&lt;Name&gt;/</code>. Restart the simulation. Delete the folder to un-enrol someone. The photos stay on your PC (they are git-ignored; never share them).</p>
+
+<h2>6. Options</h2>
+<table>
+  <tr><th style="width:34%">Option</th><th>Effect</th></tr>
+  <tr><td><code>--stage2 light</code> (default)</td><td>After YOLO: face recognition + EfficientNet-B0. About 0.2 s in total on a CPU.</td></tr>
+  <tr><td><code>--stage2 llm --llm moondream</code></td><td>A vision language model (Ollama) writes a sentence. About 30 s per image on a CPU laptop. Needs <code>ollama pull moondream</code>.</td></tr>
+  <tr><td><code>--stage2 none</code></td><td>YOLO only.</td></tr>
+  <tr><td><code>--source &lt;file.mp4&gt;</code></td><td>Play a video file instead of the webcam (loops). Good for a repeatable demo or if there is no webcam.</td></tr>
+  <tr><td><code>--source sim</code></td><td>Fully synthetic frames, no camera.</td></tr>
+  <tr><td><code>--port 5001</code></td><td>Another dashboard port.</td></tr>
+</table>
+
+<h2>7. Using an Android phone as the camera instead</h2>
+<p>Yes, a phone works as a camera for the AI part, and it is also the best stand-in for the ESP32-CAM, because it can be placed anywhere. It sends a video stream over Wi-Fi that the vision service reads like the webcam.</p>
+<ol>
+  <li>Install a free IP-camera app on the phone (for example <b>IP Webcam</b> on the Play Store) and press <b>Start server</b>. The phone and the laptop must be on the <b>same Wi-Fi</b> (a phone hotspot also works).</li>
+  <li>The app shows an address such as <code>http://192.168.1.42:8080</code>. Open it in the laptop browser to check the picture.</li>
+  <li>Start the simulation with that stream:
+<pre>SOURCE=http://192.168.1.42:8080/video ./run_sim.sh</pre></li>
+  <li>Enrol faces from the phone too: <code>vision/enroll_face.py Name --source http://192.168.1.42:8080/video</code>.</li>
+</ol>
+<div class="note">The ESP32 itself does not use the phone. In a <b>Wokwi</b> simulation the camera cannot be simulated at all, so the AI part is shown with the laptop or phone camera (this guide), as the hybrid described in the report. The phone replaces only the <b>ESP32-CAM</b>.</div>
+
+<h2>8. Troubleshooting</h2>
+<table>
+  <tr><th style="width:38%">Problem</th><th>Fix</th></tr>
+  <tr><td>Black or no video; log says "cannot open camera"</td><td>Another program holds the camera. Close it, or try <code>SOURCE=1</code>. Linux: your user must be in the <code>video</code> group (<code>groups</code>).</td></tr>
+  <tr><td>"opencv-python is not installed"</td><td>Redo step 2 (<code>pip install -r requirements.txt</code>) with the virtual environment's pip.</td></tr>
+  <tr><td>Dashboard shows "MQTT déconnecté"</td><td>The broker (terminal 1) is not running, or something else uses port 1883 / 9001. Stop it or restart the simulation.</td></tr>
+  <tr><td>No AI result after a lock</td><td>Look at <code>sim/logs/vision.log</code>. The first start loads models (10 s). With <code>--stage2 llm</code> the first answer can take 30–60 s.</td></tr>
+  <tr><td>Lock but never an alarm</td><td>The rules program (terminal 2 / <code>nodered_lite.py</code>) must run, and <code>node --version</code> must work. Armed? (badge "armé")</td></tr>
+  <tr><td>Everything is slow</td><td>Normal on a CPU laptop: YOLO ≈ 70 ms/frame. Lower the load with <code>--imgsz 320</code>, or close other programs.</td></tr>
+  <tr><td>Alarm on yourself</td><td>Enrol your face (section 5).</td></tr>
+</table>
+<p class="sub">Privacy: the camera image stays on your PC (the dashboard is served locally, and snapshots are saved in <code>vision/snapshots/</code>, which is git-ignored). Nothing is sent to the internet, except the optional Telegram alert if you configure a bot.</p>
+
+</body>
+</html>

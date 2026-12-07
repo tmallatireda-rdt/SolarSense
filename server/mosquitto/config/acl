@@ -1,0 +1,18 @@
+# Per-topic rights (cahier des charges §8): only "app" may publish commands
+user esp32
+topic write solarsense/status
+topic write solarsense/event
+topic read  solarsense/alert
+topic read  solarsense/cmd
+topic read  solarsense/vision
+
+user nodered
+topic readwrite solarsense/#
+
+user vision
+topic write solarsense/vision
+topic read  solarsense/#
+
+user app
+topic read  solarsense/#
+topic write solarsense/cmd

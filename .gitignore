@@ -1,0 +1,39 @@
+.venv/
+.env
+server/.env
+*.pt
+server/mosquitto/certs/*.key
+server/mosquitto/certs/*.srl
+server/mosquitto/certs/*.csr
+server/mosquitto/config/passwd
+__pycache__/
+secrets.h
+nodered/node_modules/
+nodered/.config*.json
+nodered/.flows*.backup
+nodered/package*.json
+nodered/lib/
+vision/snapshots/
+sim/logs/
+firmware/solarsense_turret/build/
+nodered/.admin_hash
+vision/faces/
+vision/models/*.onnx
+firmware/*/build/
+
+# never publish: local secrets / backups with real passwords
+*.h.bak
+secrets*.h
+nodered/.config*.json.backup
+nodered/.sessions.json
+# local machine config (camera IPs)
+vision/cameras.json
+# big generated files: share them as release assets / zip, not in git
+dist/
+brag-output*/
+radar.zip
+archive/**/build/
+*.mp4
+# generated pages / personal notes
+docs/rapport_src/rapport.html
+email_formulaire_projet_SolarSense.txt

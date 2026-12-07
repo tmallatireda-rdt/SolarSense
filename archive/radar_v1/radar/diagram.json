@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "author": "Anonymous maker",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-breadboard-half", "id": "bb1", "top": 141, "left": 502, "attrs": {} },
+    { "type": "wokwi-arduino-uno", "id": "uno", "top": -162.6, "left": 450.6, "attrs": {} },
+    {
+      "type": "wokwi-servo",
+      "id": "servo1",
+      "top": 132.4,
+      "left": 76.8,
+      "rotate": 180,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "ultrasonic1",
+      "top": -65.7,
+      "left": 130.3,
+      "attrs": { "distance": "11" }
+    },
+    { "type": "wokwi-led", "id": "led1", "top": 82.8, "left": 935, "attrs": { "color": "red" } },
+    {
+      "type": "wokwi-led",
+      "id": "led2",
+      "top": 82.8,
+      "left": 1050.2,
+      "attrs": { "color": "limegreen" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 195.95,
+      "left": 902.4,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 253.55,
+      "left": 1017.6,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": -122.4,
+      "left": 981,
+      "attrs": { "volume": "0.1" }
+    }
+  ],
+  "connections": [
+    [ "uno:5V", "bb1:tp.10", "red", [ "v0" ] ],
+    [ "uno:GND.2", "bb1:tn.10", "black", [ "v0" ] ],
+    [ "servo1:GND", "bb1:tn.13", "black", [ "h0" ] ],
+    [ "servo1:V+", "bb1:tp.13", "red", [ "h0" ] ],
+    [ "servo1:PWM", "bb1:24t.c", "green", [ "h0" ] ],
+    [ "uno:9", "bb1:24t.e", "green", [ "v0" ] ],
+    [ "ultrasonic1:VCC", "bb1:tp.3", "red", [ "v0" ] ],
+    [ "ultrasonic1:GND", "bb1:tn.3", "black", [ "v0" ] ],
+    [ "ultrasonic1:TRIG", "bb1:27t.c", "green", [ "v0" ] ],
+    [ "uno:7", "bb1:27t.e", "green", [ "v0" ] ],
+    [ "ultrasonic1:ECHO", "bb1:25b.g", "green", [ "v0" ] ],
+    [ "uno:6", "bb1:25b.i", "green", [ "v0" ] ],
+    [ "led1:A", "r1:2", "green", [ "v0" ] ],
+    [ "led2:A", "r2:2", "green", [ "v0" ] ],
+    [ "led1:C", "bb1:tn.18", "green", [ "v0" ] ],
+    [ "led2:C", "bb1:tn.23", "green", [ "v0" ] ],
+    [ "r1:1", "bb1:30t.a", "green", [ "v0" ] ],
+    [ "uno:4", "bb1:30t.c", "green", [ "v0" ] ],
+    [ "r2:1", "bb1:30b.f", "green", [ "v0" ] ],
+    [ "uno:5", "bb1:30b.h", "green", [ "v0" ] ],
+    [ "bz1:1", "bb1:tn.15", "green", [ "v0" ] ],
+    [ "bz1:2", "bb1:8b.h", "green", [ "v0" ] ],
+    [ "uno:3", "bb1:8b.j", "green", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}

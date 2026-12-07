@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SolarSense Wokwi Guide</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 14mm; }
+  :root { --ink:#17201d; --muted:#5d6b66; --line:#cfd8d4; --acc:#0f7a55; --soft:#eef4f1; }
+  * { box-sizing: border-box; }
+  body { font: 10.2pt/1.45 "Noto Sans", "DejaVu Sans", Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 2px; }
+  h2 { font-size: 13pt; margin: 16px 0 7px; padding-bottom: 3px; border-bottom: 2px solid var(--acc); color: #0c3d2c; break-after: avoid; }
+  p { margin: 4px 0 6px; }
+  .sub { color: var(--muted); font-size: 10.5pt; }
+  .head { border-left: 6px solid var(--acc); padding: 2px 0 2px 14px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 8px; font-size: 9.3pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 3.5px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.7pt; background: #f2f5f4; padding: 0 3px; border-radius: 3px; }
+  pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.5pt; background: #f5f7f6; border: 1px solid var(--line);
+        border-radius: 4px; padding: 6px 9px; margin: 4px 0 8px; white-space: pre-wrap; break-inside: avoid; }
+  ol { margin: 4px 0 8px; padding-left: 20px; } li { margin: 3px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: #fbfcfc; break-inside: avoid; }
+  .box b.t { color: #0c3d2c; }
+  .w { display:inline-block; width: 22px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  figure { margin: 6px 0 4px; break-inside: avoid; }
+  figcaption { font-size: 8.6pt; color: var(--muted); }
+  svg text { font-family: "Noto Sans", "DejaVu Sans", Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>SolarSense – Wokwi simulation guide</h1>
+  <div class="sub">Wiring of the simulated turret and how to run it · PFM IoT · Groupe 5 · FSSM Marrakech 2026/2027</div>
+</div>
+
+<p>The real ESP32 firmware runs on a simulated board in <b>wokwi.com</b>. It publishes on the public MQTT broker <code>broker.hivemq.com</code> (topic root <code>solarsense-g5</code>). Two small programs on your PC apply the decision rules and serve the dashboard. Everything is in this zip.</p>
+
+<h2>1. Wiring (câblage)</h2>
+<figure>
+<svg viewBox="0 0 760 375" width="100%">
+  <!-- ESP32 -->
+  <rect x="300" y="35" width="160" height="330" rx="10" fill="#1f2a37" stroke="#111"/>
+  <text x="380" y="58" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">ESP32 DevKit</text>
+  <rect x="392" y="335" width="56" height="22" rx="3" fill="#8a97a6"/><text x="420" y="350" text-anchor="middle" font-size="9" fill="#1f2a37">USB</text>
+  <g font-size="11" fill="#e8eef5">
+    <text x="306" y="74">3V3</text><text x="306" y="104">GND</text><text x="306" y="134">GPIO 34</text>
+    <text x="306" y="204">GPIO 25</text><text x="306" y="264">GPIO 26</text><text x="306" y="324" fill="#e8eef5">GPIO 27</text>
+    <text x="454" y="74" text-anchor="end">5V</text><text x="454" y="104" text-anchor="end">GND</text>
+    <text x="454" y="154" text-anchor="end">GPIO 5</text><text x="454" y="184" text-anchor="end">GPIO 18</text>
+    <text x="454" y="264" text-anchor="end">GPIO 13</text>
+  </g>
+  <!-- left components -->
+  <rect x="25" y="45" width="175" height="100" rx="6" fill="#fff" stroke="#3b6fb6" stroke-width="1.5"/>
+  <text x="35" y="64" font-size="12" font-weight="700">LDR module</text>
+  <text x="35" y="79" font-size="9.5" fill="#5d6b66">(photoresistor sensor)</text>
+  <text x="192" y="74" text-anchor="end" font-size="10.5">VCC</text><text x="192" y="104" text-anchor="end" font-size="10.5">GND</text><text x="192" y="134" text-anchor="end" font-size="10.5">AO</text>
+  <rect x="25" y="178" width="175" height="46" rx="6" fill="#fff" stroke="#7a4ab0" stroke-width="1.5"/>
+  <text x="35" y="198" font-size="12" font-weight="700">Buzzer</text><text x="35" y="214" font-size="9.5" fill="#5d6b66">pin 1 (−) → GND</text>
+  <text x="192" y="204" text-anchor="end" font-size="10.5">pin 2 (+)</text>
+  <rect x="25" y="240" width="175" height="46" rx="6" fill="#fff" stroke="#c2364a" stroke-width="1.5"/>
+  <text x="35" y="260" font-size="12" font-weight="700">Red LED "ALARM"</text><text x="35" y="276" font-size="9.5" fill="#5d6b66">cathode → GND</text>
+  <rect x="25" y="300" width="175" height="46" rx="6" fill="#fff" stroke="#2e9e4f" stroke-width="1.5"/>
+  <text x="35" y="320" font-size="12" font-weight="700">Green LED "ARMED"</text><text x="35" y="336" font-size="9.5" fill="#5d6b66">cathode → GND</text>
+  <!-- resistors -->
+  <g stroke="#555" fill="#f3e2b3"><rect x="232" y="263" width="34" height="13" rx="3"/><rect x="232" y="323" width="34" height="13" rx="3"/></g>
+  <text x="249" y="256" text-anchor="middle" font-size="9">220 Ω</text><text x="249" y="316" text-anchor="middle" font-size="9">220 Ω</text>
+  <!-- left wires -->
+  <g stroke-width="2.4" fill="none">
+    <line x1="200" y1="70" x2="300" y2="70" stroke="#d62828"/>
+    <line x1="200" y1="100" x2="300" y2="100" stroke="#222"/>
+    <line x1="200" y1="130" x2="300" y2="130" stroke="#2f6fd6"/>
+    <line x1="200" y1="200" x2="300" y2="200" stroke="#8b3fd1"/>
+    <line x1="200" y1="270" x2="232" y2="270" stroke="#d62828"/><line x1="266" y1="270" x2="300" y2="270" stroke="#d62828"/>
+    <line x1="200" y1="330" x2="232" y2="330" stroke="#2e9e4f"/><line x1="266" y1="330" x2="300" y2="330" stroke="#2e9e4f"/>
+  </g>
+  <!-- right components -->
+  <rect x="560" y="45" width="180" height="155" rx="6" fill="#fff" stroke="#0f7a55" stroke-width="1.5"/>
+  <text x="652" y="128" text-anchor="middle" font-size="12" font-weight="700">HC-SR04</text>
+  <text x="652" y="144" text-anchor="middle" font-size="9.5" fill="#5d6b66">ultrasonic distance</text>
+  <text x="568" y="74" font-size="10.5">VCC</text><text x="568" y="104" font-size="10.5">GND</text><text x="568" y="154" font-size="10.5">TRIG</text><text x="568" y="184" font-size="10.5">ECHO</text>
+  <rect x="560" y="230" width="180" height="85" rx="6" fill="#fff" stroke="#c98a12" stroke-width="1.5"/>
+  <text x="652" y="282" text-anchor="middle" font-size="12" font-weight="700">Servo (MG90S)</text>
+  <text x="652" y="298" text-anchor="middle" font-size="9.5" fill="#5d6b66">V+ → 5V · GND → GND</text>
+  <text x="568" y="264" font-size="10.5">PWM</text>
+  <g stroke-width="2.4" fill="none">
+    <line x1="460" y1="70" x2="560" y2="70" stroke="#d62828"/>
+    <line x1="460" y1="100" x2="560" y2="100" stroke="#222"/>
+    <line x1="460" y1="150" x2="560" y2="150" stroke="#f08c00"/>
+    <line x1="460" y1="180" x2="560" y2="180" stroke="#e0b800"/>
+    <line x1="460" y1="260" x2="560" y2="260" stroke="#f08c00"/>
+  </g>
+</svg>
+<figcaption>Figure 1 – The Wokwi circuit (<code>diagram.json</code>). All grounds (GND) are common. On the real board, the servo is powered by a separate 5 V 2 A supply with a common ground, and the HC-SR04<b>P</b> (3.3 V version) is used.</figcaption>
+</figure>
+
+<table>
+  <tr><th style="width:24%">Component</th><th style="width:16%">Pin</th><th style="width:16%">ESP32</th><th>Role</th></tr>
+  <tr><td rowspan="4">HC-SR04 (ultrasonic)</td><td>VCC / GND</td><td>5V / GND</td><td>power</td></tr>
+  <tr><td>TRIG</td><td>GPIO 5</td><td>10 µs pulse starts a measurement</td></tr>
+  <tr><td>ECHO</td><td>GPIO 18</td><td>pulse length = distance (cm = µs × 0.0343 / 2)</td></tr>
+  <tr><td colspan="3" class="sub">In Wokwi: click it → slider = distance of the "object" (2–400 cm)</td></tr>
+  <tr><td>Servo</td><td>PWM / V+ / GND</td><td>GPIO 13 / 5V / GND</td><td>rotates the turret 15°→165°</td></tr>
+  <tr><td>Red LED "ALARM" + 220 Ω</td><td>A (anode)</td><td>GPIO 26</td><td>solid = locked on a target · blinking = alarm</td></tr>
+  <tr><td>Green LED "ARMED" + 220 Ω</td><td>A (anode)</td><td>GPIO 27</td><td>on = armed and patrolling</td></tr>
+  <tr><td>Buzzer</td><td>2 (+) / 1 (−)</td><td>GPIO 25 / GND</td><td>sounds during an alarm</td></tr>
+  <tr><td>LDR module</td><td>AO / VCC / GND</td><td>GPIO 34 / 3V3 / GND</td><td>light level; &lt; 30 % = night mode (camera flash)</td></tr>
+</table>
+
+<h2>2. Start the simulated turret (wokwi.com)</h2>
+<ol>
+  <li>Open <b>https://wokwi.com</b> (sign in if you want to save) → <b>New Project</b> → <b>ESP32</b>.</li>
+  <li><b>sketch.ino</b> tab: select all, delete, then paste the content of <code>firmware/solarsense_turret/solarsense_turret.ino</code>.</li>
+  <li><b>diagram.json</b> tab: select all, delete, then paste <code>firmware/solarsense_turret/diagram.json</code>. The circuit of figure 1 appears.</li>
+  <li><b>Library Manager</b> tab → <b>+</b> → add <code>PubSubClient</code>, <code>ArduinoJson</code>, <code>ESP32Servo</code>.</li>
+  <li>Click <b>▶</b> (the first build takes about 1 min). The serial monitor must show:<br>
+      <code>Wi-Fi OK</code> → <code>MQTT connected to broker.hivemq.com:1883</code> → <code>Reference map ready – patrolling</code>.<br>
+      The servo sweeps and the green LED turns on.</li>
+</ol>
+
+<h2>3. Start the PC side (rules + dashboard)</h2>
+<p>Needs <b>Python 3.10+</b> and <b>Node.js 18+</b> (it runs the Node-RED rule code). Unzip, open a terminal in the <code>SolarSense</code> folder, then install once:</p>
+<div class="grid2">
+<div class="box"><b class="t">Linux / macOS</b>
+<pre>python3 -m venv .venv
+.venv/bin/pip install paho-mqtt flask requests numpy</pre>
+Terminal 1 – rules:
+<pre>SOLARSENSE_PROFILE=public .venv/bin/python sim/nodered_lite.py</pre>
+Terminal 2 – AI (simulated) + dashboard:
+<pre>SOLARSENSE_PROFILE=public .venv/bin/python vision/vision_service.py --source sim</pre>
+</div>
+<div class="box"><b class="t">Windows (PowerShell)</b>
+<pre>py -m venv .venv
+.venv\Scripts\pip install paho-mqtt flask requests numpy</pre>
+Terminal 1 – rules:
+<pre>$env:SOLARSENSE_PROFILE="public"
+.venv\Scripts\python sim\nodered_lite.py</pre>
+Terminal 2 – AI (simulated) + dashboard:
+<pre>$env:SOLARSENSE_PROFILE="public"
+.venv\Scripts\python vision\vision_service.py --source sim</pre>
+</div>
+</div>
+<p>Then open <b>http://localhost:5000</b>. The "MQTT connecté" badge goes green and the radar follows the Wokwi servo.</p>
+
+<h2>4. Test scenario</h2>
+<table>
+  <tr><th style="width:38%">Do this in Wokwi / on the dashboard</th><th>Expected result</th></tr>
+  <tr><td>Wait for 2 sweeps after start</td><td>Serial monitor shows "Reference map ready"; badge <i>patrouille</i>; green LED on</td></tr>
+  <tr><td>Click the HC-SR04, drag the distance from <b>400 → 100 cm</b></td><td><code>detect</code> + <code>lock</code> events, red LED solid, badge <i>SUIVI</i>, red crosshair on the radar</td></tr>
+  <tr><td>Wait about 2 s</td><td>Simulated AI result in the "Identification IA" panel. If it's an animal, person or drone → <b>ALARME</b> banner, buzzer + blinking red LED in Wokwi</td></tr>
+  <tr><td>Dashboard: <b>Couper l'alarme</b></td><td>Buzzer stops (red LED stays solid while still locked)</td></tr>
+  <tr><td>Drag the distance back to <b>400 cm</b></td><td>After 1.5 s: <code>lost</code> event, back to patrol, green LED</td></tr>
+  <tr><td>Dashboard: <b>Désarmer</b>, then repeat 400 → 100</td><td>No lock: the turret keeps sweeping, the object only shows as red dots on the radar</td></tr>
+  <tr><td>Click the LDR, lower the light below 30 %</td><td>Badge shows <i>☾ nuit</i>; lock events carry <code>"night": true</code></td></tr>
+</table>
+
+<h2>5. If something doesn't work</h2>
+<table>
+  <tr><th style="width:38%">Symptom</th><th>Fix</th></tr>
+  <tr><td><code>MQTT failed, rc=-2</code> in Wokwi, or the PC programs can't connect</td><td>The network blocks port 1883 (some campus networks do). Use another network or a phone hotspot.</td></tr>
+  <tr><td>Dashboard says "MQTT déconnecté"</td><td>The browser uses <code>wss://broker.hivemq.com:8884</code>; check that port too, then reload the page.</td></tr>
+  <tr><td>Lock but never an alarm</td><td>Terminal 1 (<code>nodered_lite.py</code>) must be running: it applies the alarm rule. Check that <code>node --version</code> works.</td></tr>
+  <tr><td>Radar moves but locks on everything</td><td>Click <b>Recalibrer</b> with the HC-SR04 at 400 cm (rebuilds the reference map).</td></tr>
+  <tr><td>Strange messages from other people</td><td>Public broker: change the topic root in <b>both</b> places, <code>#define TOPIC_ROOT</code> in the sketch and <code>TOPIC_ROOT=...</code> before the PC commands.</td></tr>
+</table>
+<p class="sub">This mode is for demos only: the public broker has no password. The real system uses our own Mosquitto broker with TLS, passwords and per-topic access rights (see README.md and the full workflow PDF in <code>docs/</code>).</p>
+
+</body>
+</html>
