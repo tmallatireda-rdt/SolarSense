@@ -737,10 +737,11 @@ A('<ol class="refs">' + "".join(f"<li>{r}</li>" for r in [
 ]) + "</ol>")
 A(h2("12.2", "Code source"))
 A(P(
-    "Le code complet (firmware, service Python, tableau de bord, flux Node-RED, configuration Docker) est remis "
-    "dans l'archive <code>SolarSense_v6.zip</code> jointe au rapport, avec un fichier README qui explique comment "
-    "lancer le projet. Le firmware de la station ESP8266, avec son schéma de câblage, est dans "
-    "<code>SolarSense_ESP8266.zip</code>. Les principales commandes :"
+    "Le code complet (firmware, service Python, tableau de bord, flux Node-RED, configuration Docker) est publié "
+    "sur GitHub : <a href=\"https://github.com/tmallatireda-rdt/SolarSense\">github.com/tmallatireda-rdt/SolarSense</a>. "
+    "Le dépôt contient un README et un fichier <code>HOW_TO_RUN.txt</code> qui expliquent comment lancer le projet, "
+    "ainsi que ce rapport et le schéma de câblage (<code>docs/</code>). Les mots de passe, les clés TLS et les "
+    "réglages Wi-Fi n'y sont pas : ils sont générés sur chaque PC par les scripts. Les principales commandes :"
 ))
 A(code("server/setup.sh                         # une fois : mots de passe, certificats, Docker\n"
        "./run_sim.sh                            # démonstration complète sans matériel\n"
@@ -783,6 +784,8 @@ th, td { border: 0.6pt solid #000; padding: 3pt 5pt; vertical-align: top; text-a
 th { background: #e8e8e8; } tr { break-inside: avoid; }
 table.small { font-size: 9.5pt; } table.small code { font-size: 8pt; word-break: break-all; }
 .refs li { font-size: 11pt; }
+a { color: #1f4e79; }
+.toc a { color: inherit; }
 /* cover */
 .cover { text-align: center; height: 245mm; display: flex; flex-direction: column; align-items: center; }
 .cover .univ { font-size: 14pt; font-weight: bold; line-height: 1.35; }
