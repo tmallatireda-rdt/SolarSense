@@ -1,94 +1,130 @@
-# SolarSense – station de détection d'intrusion IoT (PFM IoT, Groupe 5)
+# SolarSense – IoT intrusion-detection station
 
-A **smart surveillance system** watches an area. One or more cameras (Android or iPhone phones, the PC webcam, IP cameras) see what moves. The PC's AI says what it is (a person, a known group member, a cat, a phone showing a photo…). A real **ESP32** confirms the detection and drives the LEDs and buttons. Node-RED decides whether it is an intrusion, then alerts the dashboard, Telegram and the station itself. Everything is stored in InfluxDB.
+PFM IoT – Groupe 5 – FSSM Marrakech, 2026/2027
 
-Chain: **phone cameras (as many as you want) → YOLOv8n (PC) → ESP32 station → MQTT (Mosquitto, TLS) → Node-RED + InfluxDB → dashboard / Telegram / alarm LED**.
-
-> The first version was a radar turret: an ultrasonic sensor on a servo that tracked targets. The motor/arm was lost, so the project became a fixed detection station. The old version is kept in `archive/radar_v1/`.
+Cameras watch an area and an AI on the PC says what it sees (an unknown person, a group member, an animal…).
+An **ESP8266 station** confirms the detection, watches a doorway with an **HC-SR04 ultrasonic tripwire** and drives
+LEDs and a siren. **Node-RED** decides whether it is an intrusion, **InfluxDB** keeps the history, and the alarm
+reaches the **web dashboard** and **Telegram** (with the photo). All messages travel over **MQTT** (Mosquitto, TLS).
 
 ```
-firmware/solarsense_node/   ESP32 station firmware (real board and Wokwi) + Wokwi circuit
-vision/                     Python: cameras → YOLO → identification (faces / EfficientNet), Telegram, web server :5000
-dashboard/                  Web app (FR/EN): station state, camera zones, live video of every camera, add/remove cameras by IP, AI result, history, arm/disarm/alarm off
-nodered/flows.json          Rules (cahier §6) + history writes to InfluxDB
-server/                     Docker: Mosquitto (TLS, passwords, ACL) + Node-RED + InfluxDB
-sim/                        node_sim.py (Python twin of the ESP32), Wokwi bridge, dev broker, Node-RED rule runner
-archive/radar_v1/           the former radar-turret version (not used)
+cameras ─► YOLOv8n + identification (PC) ─► MQTT (Mosquitto, TLS) ─► Node-RED rules ─► InfluxDB
+                                              ▲        │                       │
+               ESP8266 station ───────────────┘        └──► dashboard :5000 ◄──┘──► Telegram
+               (LEDs, siren, button, HC-SR04)
 ```
 
-## How a detection works
+## Repository
 
-1. **YOLOv8n** analyses every camera frame (10/s). For each person or animal it sees (or a phone showing one), it publishes `vision {"yolo":"person","dx":-0.2,"zone":"left"}`, 5 times per second.
-2. **The ESP32 station** confirms it. It needs ≥ 3 detections less than 0.6 s apart (rule 1), and the system must be armed (rule 2). It then publishes `event {"type":"detect","label":"person","zone":"left"}` and the yellow LED goes solid.
-3. **The PC** takes a snapshot and identifies the object in ≈ 0.2 s. A person goes through face recognition: a group member is known, and nobody else is. An animal gets its species from EfficientNet. The result is published as `vision {"desc":"an unknown person","known":false,…}`.
-4. **Node-RED rule 5** checks three things: the object is on the watch list, the system is armed, and the face is not known. If all three hold, it publishes `alert {"level":"alarm"}`. The red LED then blinks, the dashboard shows ALARME, and Telegram sends the photo.
-5. When nothing has been seen for 1.5 s, the station publishes `event {"type":"clear"}` (rule 4).
-6. Touching the wire on GPIO 4 publishes `event {"type":"tamper"}` and raises the alarm if armed. The ARM button and the ALARM OFF button work like the dashboard buttons.
+```
+firmware/solarsense_node/   station firmware (ESP8266 NodeMCU; also builds for ESP32 / Wokwi) + Wokwi circuit
+firmware/esp_wifi.sh        put the station on a Wi-Fi network: certificate, settings, flashing, log
+firmware/make_secrets.sh    writes secrets.h (Wi-Fi, MQTT, CA certificate) – called by esp_wifi.sh
+vision/                     Python service: cameras, YOLOv8n, identification (faces / EfficientNet),
+                            snapshots, Telegram, web server and API for the dashboard
+dashboard/                  web app (FR/EN): station state, live cameras, AI results, history, arm / disarm / alarm off
+nodered/flows.json          decision rules and history writes to InfluxDB
+server/                     Docker: Mosquitto (TLS, passwords, ACL) + Node-RED + InfluxDB, setup and certificates
+sim/                        offline simulation: dev broker, rule runner, Python twin of the station, Wokwi bridge
+run_sim.sh                  full demo without hardware
+run_wokwi.sh                real system (Docker + AI + dashboard, optional public-broker bridge)
+```
 
-## 1. Full simulation on the PC (no hardware, no Docker, no internet)
+Passwords, TLS keys and Wi-Fi settings are **not** in the repository: `server/setup.sh` and
+`firmware/esp_wifi.sh` generate them on each PC (`server/.env`, `secrets.h`).
+
+## Hardware
+
+| Part | ESP8266 pin | Role |
+|---|---|---|
+| Green LED + resistor | D1 | armed |
+| Yellow LED + resistor | D2 | something seen (camera or ultrasonic) |
+| Red LED + resistor | RX (GPIO3) | alarm |
+| Push button → GND | D7 | arm / disarm; during an alarm: alarm off |
+| HC-SR04 | VCC → VIN (5 V), TRIG → D0, ECHO → 1 kΩ → D6, GND → G | tripwire |
+| Passive buzzer | D8 → 100 Ω → buzzer → D5 (push-pull) | two-tone siren |
+| FLASH key of the board | D3 | alarm off |
+
+Serial runs TX-only (115200 baud), which frees RX for the red LED. Keep D3 and D4 free (boot pins).
+Phone cameras use the *IP Webcam* app (Android) or any MJPEG / RTSP URL.
+
+## Install (once per PC)
+
+Linux with Docker, Python 3.10+, `arduino-cli` with the `esp8266:esp8266` core and the libraries
+PubSubClient and ArduinoJson.
 
 ```bash
-./run_sim.sh            # then open http://localhost:5000
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cd server && ./setup.sh && cd ..      # passwords (server/.env), TLS certificates, Docker containers
 ```
 
-This starts:
-- a development MQTT broker;
-- the Node-RED rules (the real `flows.json` code);
-- a simulated camera, where an intruder walks through every 20 s (`PERIOD=8 ./run_sim.sh` for more action);
-- `sim/node_sim.py`, the Python twin of the ESP32 firmware.
+Dashboard login: `admin` / `DASH_PASS` from `server/.env`.
 
-## 2. Real station (ESP32 + phone) with the database
+## Run
 
-1. Run `server/setup.sh` once. It creates `server/.env` (passwords) and the TLS certificates, then starts Mosquitto (8883 TLS, 9001 WebSockets), Node-RED (:1880) and InfluxDB (:8086, bucket `detections`).
-2. Prepare the ESP32:
-   1. Copy `firmware/solarsense_node/secrets.example.h` to `secrets.h`.
-   2. Fill in the Wi-Fi settings, `MQTT_HOST` (the PC's IP), `MQTT_ESP32_PASS` from `server/.env`, and the contents of `server/mosquitto/certs/ca.crt`.
-   3. Flash the board.
-   4. Wiring: LEDs on 27 (green), 25 (yellow) and 26 (red), each through 220 Ω; buttons on 32 and 33 to GND; a bare wire on 4.
-3. On the phone, start the **IP Webcam** app and enable its light and sound sensors.
-4. Run `BRIDGE=0 SOURCE=http://<phone-ip>:8080/video ./run_wokwi.sh`.
-   No ESP32 at hand? Add `NODE=sim` to use the Python twin instead.
-5. Open the dashboard at `http://<pc-ip>:5000` (works on a phone too). Log in with `DASH_USER` / `DASH_PASS` from `server/.env`. The FR/EN button is in the top right.
-6. Telegram: put `TELEGRAM_TOKEN=` and `TELEGRAM_CHAT_IDS=id1,id2,id3` in `server/.env`.
+**Simulation (no hardware, no Docker):**
 
-### Several cameras
+```bash
+./run_sim.sh                          # http://localhost:5000 – an intruder passes every 20 s
+```
 
-Any number of cameras can watch at the same time. In the dashboard, under the video, type a camera's address and an optional name (for example `192.168.1.23:8080` and "Entrée"), then click **Ajouter / Add**. **Webcam PC** adds the laptop camera. Each camera gets its own live tile with a ✕ to remove it.
+**Real station:**
 
-- Android: **IP Webcam** app, type `IP:8080` (light/sound sensors and the night torch come from the first Android phone).
-- iPhone: **DroidCam** app, type `IP:4747` (video only). iVCam does not work: it has no web stream.
-- IP camera: type its full `http://…` or `rtsp://…` URL.
+1. Put the PC and the station on the same **2.4 GHz** Wi-Fi, plug the board in, then:
+   ```bash
+   firmware/esp_wifi.sh "WiFi name" ["password"]
+   ```
+   It issues the broker certificate for the PC's IP, writes `secrets.h`, flashes the firmware and waits for
+   `>> CONNECTED`. On a hotspot that isolates devices, use `--public` (public broker + bridge, no TLS).
+2. Start the server side:
+   ```bash
+   BRIDGE=0 SOURCE=none ./run_wokwi.sh   # cameras saved in the dashboard
+   BRIDGE=0 ./run_wokwi.sh               # + the laptop webcam
+   SOURCE=none ./run_wokwi.sh            # station in --public mode (bridge on)
+   ```
+3. Open `http://localhost:5000` (or `http://<pc-ip>:5000` from a phone) and add cameras by IP.
 
-YOLO checks every camera in turn. The strongest detection goes to the ESP32, so an intruder seen by any camera is confirmed and identified; the AI result and the history say which camera saw it. Cameras added from the dashboard are saved in `vision/cameras.json` and come back after a restart. `SOURCE=none` starts with only those saved cameras.
+Node-RED: `http://localhost:1880` · InfluxDB: `http://localhost:8086`
 
-## 3. Wokwi (the simulated half of the hybrid project)
+## Decision rules
 
-1. On wokwi.com, create a new ESP32 project.
-2. Paste `firmware/solarsense_node/solarsense_node.ino` and `diagram.json`.
-3. Add the libraries **PubSubClient** and **ArduinoJson**.
-4. On the PC, run `./run_wokwi.sh` (laptop webcam). It also starts the bridge between the public broker and our Mosquitto.
-5. Press ▶ in Wokwi.
+| Rule | Where | Condition | Action |
+|---|---|---|---|
+| 1 Confirmation | station | ≥ 7 consecutive YOLO detections (≈ 1.3 s) | presence confirmed |
+| 2 Armed | station | system armed | `event detect`, yellow LED |
+| 4 Lost | station | nothing seen for 1.5 s | `event clear` |
+| 5 Alarm | Node-RED | watched object, armed, face not known | `alert` level alarm |
+| 6 Night | station + PC | phone light < 30 % | torch on |
+| 7 Intrusion | station + Node-RED | HC-SR04: < 80 cm and 20 cm closer than the empty scene for 0.5 s, armed | local siren + `alert` alarm |
 
-The webcam detections reach the simulated station. Use the Wokwi buttons to arm/disarm and to stop the alarm.
+The alarm runs until it is stopped (button, FLASH key or dashboard); new alarms are then ignored for 60 s.
 
-## AI on this laptop (measured)
+## MQTT topics (root `solarsense`)
 
-- **YOLOv8n**: ≈ 0.07 s per frame, 80 object classes. Only people, animals and phones can start a detection.
-- **Identification on `detect`** (`--stage2 light`, the default):
-  - for a person: YuNet + SFace face recognition against `vision/faces/<Name>/`;
-  - for an animal or a screen: EfficientNet-B0 on the YOLO box.
-  - It takes **≈ 0.2 s** in total.
-  - To register a member: `.venv/bin/python vision/enroll_face.py Reda`
-- **Vision LLM** (`--stage2 llm --llm moondream`) is kept for the §7 comparison: ≈ 30 s per image on this CPU.
-
-## MQTT topics (root `solarsense`; `solarsense-g5` on the public broker)
-
-| Topic | From → to | Example |
+| Topic | Publisher | Content |
 |---|---|---|
-| `status` | ESP32 → Node-RED, app (2/s) | `{"state":"watch","obj":true,"label":"person","zone":"left","armed":true,"alarm":false,"light":63,"sound":48,"night":false,"src":"phone"}` |
-| `event` | ESP32 → Node-RED, vision, app | `{"type":"detect","label":"person","zone":"left","armed":true,"night":false}`. Types: detect, clear, armed, disarmed, tamper, alarm_off, online, ready |
-| `vision` | PC → ESP32, Node-RED, app | detection stream `{"yolo":"person","conf":0.91,"dx":-0.21,"zone":"left","h":0.6}` · result `{"desc":"an unknown person","known":false,"stage":"light","latency_ms":230,"detect_id":…}` · phone sensors `{"phone":{"light_pct":45,"sound_db":52}}` |
-| `alert` | Node-RED → ESP32, vision, app | `{"level":"alarm","label":"person","desc":"an unknown person","zone":"left"}` |
-| `cmd` | App → ESP32, Node-RED | `{"armed":true}` · `{"alarm":"off"}` |
+| `status` | station, 2/s | state, armed, alarm, light, sound, distance |
+| `event` | station | detect, clear, armed, disarmed, intrusion, tamper, alarm_off, online, ready |
+| `vision` | PC | YOLO detections (5/s), identification results, phone sensors |
+| `alert` | Node-RED | alarm / info |
+| `cmd` | dashboard | `{"armed":true}`, `{"armed":false}`, `{"alarm":"off"}` |
 
-**When the PC changes network** (new IP address): run `server/make_certs.sh`, then `docker restart solarsense-mosquitto`. Then put the new IP in `secrets.h` as `MQTT_HOST`.
+Each client has its own user and per-topic ACL (`server/mosquitto/config/acl`); only the dashboard may publish commands.
+
+## Telegram and known faces
+
+```bash
+.venv/bin/python vision/telegram_setup.py <BOT_TOKEN>   # members press START in the bot, then run this
+.venv/bin/python vision/telegram_setup.py --test        # test alarm with a photo
+.venv/bin/python vision/enroll_face.py <Name>           # a known face never raises the alarm
+```
+
+## Wokwi
+
+Create an ESP32 project on wokwi.com, paste `firmware/solarsense_node/solarsense_node.ino` and `diagram.json`,
+add PubSubClient and ArduinoJson, run `./run_wokwi.sh` on the PC and start the simulation.
+
+## Team
+
+Adnane ERRAOUFI (project lead) · Charaf Eddine NAAI · Reda TMALLATI  
+Supervised by Pr. Abdelali GRIF, Pr. Amal SATIF, Pr. Abdelmoula ABOUHILAL

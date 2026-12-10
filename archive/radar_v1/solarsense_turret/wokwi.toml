@@ -1,7 +1,0 @@
-# Wokwi for VS Code. Build first (see README "Wokwi in VS Code"), then F1 -> "Wokwi: Start Simulator".
-# gateway = true: the simulated ESP32 can reach this PC as host.wokwi.internal (local broker).
-[wokwi]
-version = 1
-firmware = 'build/solarsense_turret.ino.merged.bin'
-elf = 'build/solarsense_turret.ino.elf'
-gateway = true

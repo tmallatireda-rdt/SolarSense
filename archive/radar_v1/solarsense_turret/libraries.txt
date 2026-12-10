@@ -1,4 +1,0 @@
-# Wokwi library list (Library Manager names)
-PubSubClient
-ArduinoJson
-ESP32Servo
