@@ -20,6 +20,20 @@ OUT = ROOT / "docs/PFM_IoT_Groupe5.pdf"
 TMP_HTML = HERE / "rapport.html"
 
 # ----------------------------------------------------------------- helpers
+def wiring_full_svg():
+    """The complete wiring drawing of docs/wiring_src/build_wiring_full.py, with its CSS inside the SVG."""
+    src_path = ROOT / "docs/wiring_src/build_wiring_full.py"
+    src = src_path.read_text(encoding="utf-8").split("\nLOGO = ")[0]
+    g = {"__file__": str(src_path)}
+    exec(src, g)
+    full = src_path.read_text(encoding="utf-8")
+    css = full.split('CSS = """', 1)[1].split('"""', 1)[0]
+    css += full.split('CSS += """', 1)[1].split('"""', 1)[0]
+    keep = "".join(l + "\n" for l in css.splitlines() if l.startswith((".h ", ".lab", ".rl", ".pin", ".chip", ".title-b", ".wl", ".cl", ".leg", ".tiny", ".railtag", ".spin")))
+    svg = g["svg"](99)
+    return svg.replace(">", f"><style>{keep}</style>", 1)
+
+
 fig_n = 0
 tab_n = 0
 toc = []          # (level, id, title)
@@ -32,7 +46,8 @@ CONCL = {
     3: "L'architecture sépare clairement les quatre couches et les relie par MQTT. Le point clé est la séparation "
        "entre la détection rapide et l'identification, qui permet de rester réactif sur un PC modeste.",
     4: "La couche perception s'appuie sur le smartphone pour les mesures et sur l'ESP8266 pour les actionneurs. Le "
-       "câblage reste simple : des LED protégées par des résistances, un bouton et un buzzer en option.",
+       "câblage reste simple : trois LED protégées par des résistances, un bouton, un capteur ultrason qui sert de barrière "
+       "invisible et un buzzer monté en push-pull pour être audible.",
     5: "MQTT relie tous les éléments avec des messages JSON courts et des topics clairs. L'isolation du point "
        "d'accès nous a obligés à passer par un pont, sans rien changer au reste de la chaîne.",
     6: "Le traitement est réparti : la station confirme, Node-RED décide et InfluxDB garde la trace de tout. L'IA en "
@@ -40,7 +55,7 @@ CONCL = {
     7: "Le tableau de bord donne une vue complète du système en temps réel et permet de le commander à distance. "
        "Chaque commande est confirmée par la station, ce qui rend son effet visible tout de suite.",
     8: "La plupart des scénarios ont réussi et les temps de réponse respectent le cahier des charges. Les points "
-       "restants (bouton ARM, évaluation sur 40 images, Telegram) sont identifiés et ne remettent pas en cause la chaîne.",
+       "restants (évaluation sur 40 images, visages des membres à enregistrer) sont identifiés et ne remettent pas en cause la chaîne.",
     9: "Les échanges sont protégés par des mots de passe, des droits par topic et le chiffrement TLS. Le mode "
        "« broker public » reste la principale faiblesse et ne doit servir qu'aux tests.",
 }
@@ -226,6 +241,10 @@ A(P(
     "<b>ESP8266 NodeMCU</b>. Le même fichier source compile pour les deux microcontrôleurs, ce qui permet de revenir "
     "à l'ESP32 sans réécrire le code. L'ancienne version « tourelle » est conservée dans le dépôt et reste "
     "utilisable en simulation Wokwi.",
+    "Enfin, une fois la station fixe en place, nous avons <b>réintégré le capteur ultrason HC-SR04</b>, cette fois "
+    "sans servomoteur : orienté vers la zone à surveiller, il sert de <b>barrière invisible</b>. Au démarrage, la "
+    "station mesure la distance de la scène vide ; si un objet passe nettement plus près pendant une demi-seconde, "
+    "c'est une intrusion. La station dispose ainsi d'un second capteur, indépendant de la caméra et du PC.",
 ))
 A(h2("2.3", "Besoins fonctionnels"))
 A(UL(
@@ -276,14 +295,14 @@ A(P(
 ))
 A(fig(F.architecture(), "architecture de SolarSense en quatre couches", "92%"))
 A(UL(
-    "<b>Perception</b> : le smartphone (caméra, capteur de lumière, microphone, torche), les LED, le buzzer "
-    "optionnel et les boutons de la station.",
+    "<b>Perception</b> : le smartphone (caméra, capteur de lumière, microphone, torche), le capteur ultrason "
+    "HC-SR04, les trois LED, le buzzer et le bouton de la station.",
     "<b>Réseau / passerelle</b> : l'ESP8266 relié en Wi-Fi, qui échange des messages JSON en MQTT avec le broker "
     "Mosquitto. La vidéo, trop lourde pour MQTT, arrive au PC en HTTP (flux MJPEG).",
     "<b>Traitement</b> : le service Python analyse les images (YOLOv8n puis identification), Node-RED applique "
     "les règles de décision et écrit l'historique dans InfluxDB.",
     "<b>Application</b> : le tableau de bord web, connecté au broker en MQTT sur WebSocket, et les alertes "
-    "Telegram (prévues dans le code).",
+    "Telegram (bot <i>@solarsense_g5_alarm_bot</i>, avec la photo de l'intrusion).",
 ))
 A(h2("3.2", "Justification des choix techniques"))
 A(table(
@@ -312,10 +331,14 @@ A(P(
 A(fig(F.sequence(), "diagramme de séquence d'une détection suivie d'une alarme", "95%"))
 A(P(
     "(1) Le service Python analyse chaque image et publie, cinq fois par seconde, ce que YOLO voit. (2) La station "
-    "compte ces détections : il en faut au moins trois espacées de moins de 0,6 s, et le système doit être armé. "
+    "compte ces détections : il en faut au moins sept consécutives (environ 1,3 s), et le système doit être armé. "
     "(3) Elle publie alors un événement <code>detect</code>. (4–5) Le PC prend une capture et identifie l'objet, "
     "puis publie le résultat. (6–7) Node-RED applique la règle 5 et, si besoin, publie une alerte que la station et "
-    "le tableau de bord reçoivent. (8) Quand plus rien n'est vu pendant 1,5 s, la station publie <code>clear</code>."
+    "le tableau de bord reçoivent. (8) Quand plus rien n'est vu pendant 1,5 s, la station publie <code>clear</code>.",
+    "Un second chemin, plus court, ne passe pas par l'IA : si le capteur ultrason voit un objet entrer dans la zone, "
+    "la station déclenche aussitôt son alarme locale et publie <code>event intrusion</code> avec la distance. "
+    "Node-RED (règle 7) le transforme en alerte, et le service Python envoie sur Telegram une photo prise au même "
+    "instant par chaque caméra active."
 ))
 
 # ---------- 4. Perception
@@ -329,26 +352,34 @@ A(P(
 A(table(
     ["Capteur", "Nature de la mesure", "Utilisation"],
     [["Caméra du smartphone", "image (flux vidéo MJPEG)", "détection et identification par IA"],
+     ["Capteur ultrason HC-SR04 (station)", "distance (2 cm à 4 m, temps de vol d'une onde à 40 kHz)",
+      "barrière invisible : intrusion si un objet passe à moins de 80 cm et 20 cm plus près que la scène vide"],
      ["Capteur de lumière du smartphone", "luminosité (convertie en %)", "mode nuit : en dessous de 30 %, la torche s'allume"],
      ["Microphone du smartphone", "niveau sonore (dB)", "affiché et enregistré avec l'état de la station"],
-     ["Bouton ARM et touche FLASH (station)", "entrée tout-ou-rien", "armer / désarmer, couper l'alarme sur place"],
+     ["Bouton ARM (D7) et touche FLASH (station)", "entrée tout-ou-rien", "armer / désarmer ; pendant une alarme : la couper"],
      ["Fil tactile GPIO 4 (version ESP32)", "capacité (touchRead)", "détection d'une tentative de manipulation"]],
     "capteurs utilisés"))
 A(h2("4.2", "Actionneurs"))
 A(table(
     ["Actionneur", "Broche", "Rôle"],
-    [["LED « armé » (blanche dans notre montage)", "D1", "allumée quand le système est armé"],
-     ["LED « présence » (jaune)", "D2", "clignote lentement si quelque chose est vu, fixe quand la détection est confirmée"],
-     ["LED « alarme » (rouge, optionnelle)", "D5", "clignote vite pendant l'alarme"],
-     ["Buzzer (optionnel)", "D6", "sirène à deux tons pendant l'alarme"],
+    [["LED « armé » (verte)", "D1", "allumée quand le système est armé"],
+     ["LED « présence » (jaune)", "D2", "allumée quand la caméra ou le capteur ultrason voit quelque chose"],
+     ["LED « alarme » (rouge)", "RX (GPIO3)", "clignote vite pendant l'alarme, jusqu'à l'arrêt manuel"],
+     ["Buzzer passif", "entre D8 et D5", "sirène à deux tons (2,2 et 3 kHz) pendant l'alarme, bip au démarrage"],
      ["LED intégrée de la carte", "D4", "clignote pendant la connexion Wi-Fi et pendant l'alarme"],
      ["Torche du smartphone", "commande HTTP", "éclairage de la scène la nuit"]],
     "actionneurs pilotés par le système"))
 A(P(
-    "Nous n'avions que deux LED (une blanche et une jaune) au moment des essais et pas de buzzer. Pour que l'alarme "
-    "reste visible, nous avons ajouté une option au firmware (<code>ALARM_ON_ALL_LEDS</code>) : pendant une alarme, "
-    "les LED D1 et D2 clignotent en alternance. Si une LED rouge est ajoutée sur D5, elle clignote aussi, sans "
-    "modifier le code."
+    "Le buzzer passif, branché entre une broche et la masse, était à peine audible : une broche de l'ESP8266 ne "
+    "fournit que 3,3 V et peu de courant. Nous l'avons donc monté en <b>push-pull</b> entre D8 et D5 : le "
+    "générateur d'ondes de l'ESP8266 joue la même note sur les deux broches, décalée d'une demi-période "
+    "(<code>startWaveform</code> en mode « phase verrouillée »). Quand une broche est à 3,3 V, l'autre est à 0 V : "
+    "le buzzer voit +3,3 V puis −3,3 V, soit deux fois plus d'amplitude et environ quatre fois plus de puissance. "
+    "D5 étant pris, la LED rouge est passée sur la broche RX ; c'est possible car la station n'utilise le port série "
+    "qu'en émission (<code>SERIAL_TX_ONLY</code>), les journaux et le téléversement fonctionnent toujours.",
+    "Depuis la mise à jour du 9 décembre, l'alarme ne s'arrête plus seule au bout de 30 s : elle continue jusqu'à "
+    "un arrêt manuel (bouton, touche FLASH ou tableau de bord). Après un arrêt manuel, les nouvelles alarmes sont "
+    "ignorées pendant 60 s, le temps de quitter la zone."
 ))
 A(h2("4.3", "Microcontrôleur"))
 A(P(
@@ -360,26 +391,31 @@ A(P(
 ))
 A(h2("4.4", "Schéma de câblage"))
 A(P(
-    "Nous n'avons pas pu photographier un montage définitif ; la figure 3 présente donc le câblage sous forme de "
-    "schéma de type Wokwi, tel qu'il doit être réalisé sur la breadboard."
+    "La figure 3 reprend le câblage réel : la carte est enfoncée dans la breadboard (rangées b et i, colonnes 1 à "
+    "15), chaque broche se prolonge donc par le trou libre de la rangée j. Le capteur ultrason reste hors de la "
+    "breadboard, relié par quatre fils femelle–mâle. Les guides pas à pas sont dans <code>docs/</code>."
 ))
-A(fig(F.wiring(), "câblage de la station sur breadboard (ESP8266 NodeMCU, style Wokwi)", "100%"))
+A(fig(wiring_full_svg(), "câblage complet de la station sur breadboard (ESP8266 NodeMCU, HC-SR04 hors breadboard)", "100%"))
 A(table(
     ["Élément", "Broche NodeMCU", "Trous de la breadboard"],
-    [["LED « armé »", "D1 (GPIO5)", "D1 → f2 · résistance j2–j5 · LED A+ i5, C− i6 · j6 → rail −"],
-     ["LED « présence »", "D2 (GPIO4)", "D2 → f8 · résistance j8–j11 · LED A+ i11, C− i12 · j12 → rail −"],
-     ["LED « alarme »", "D5 (GPIO14)", "D5 → f14 · résistance j14–j17 · LED A+ i17, C− i18 · j18 → rail −"],
-     ["Bouton ARM", "D7 (GPIO13)", "bouton à cheval sur la rainure · D7 → j22 · a24 → rail − du haut"],
-     ["Masse", "G", "G → rail − du bas · cavalier entre les deux rails −"],
-     ["Buzzer (option)", "D6 (GPIO12)", "+ → D6, − → rail −"]],
+    [["LED « armé » (verte)", "D1 (GPIO5)", "D1 (j14) → f18 · résistance g18–g21 · LED + j21, − rail bleu"],
+     ["LED « présence » (jaune)", "D2 (GPIO4)", "D2 (j13) → f24 · résistance g24–g27 · LED + j27, − rail bleu"],
+     ["LED « alarme » (rouge)", "RX (GPIO3)", "RX (j4) → f30 · résistance g30–g33 · LED + j33, − rail bleu"],
+     ["Bouton ARM", "D7 (GPIO13)", "bouton à cheval sur la rainure · D7 (j6) → h37 · GND (a6) → a39"],
+     ["HC-SR04", "D0 (TRIG), D6 (ECHO)", "VCC → a1 (VIN 5 V) · TRIG → j15 · GND → rail bleu · ECHO → rail rouge, résistance 1 kΩ rail rouge → j7 (D6)"],
+     ["Buzzer passif", "D8 (GPIO15) + D5 (GPIO14)", "D8 (j5) → f42 · 100 Ω g42–g45 · pattes j45 et j48 · D5 (j8) → f48"],
+     ["Masse", "G", "G (j9) → rail bleu du bas"]],
     "brochage de la station"))
 A(P(
-    "Chaque LED est protégée par une résistance de 220 Ω. Avec une tension de sortie de 3,3 V et une chute "
-    "d'environ 2 V dans la LED, le courant vaut à peu près (3,3 − 2) / 220 ≈ 6 mA, ce qui reste bien en dessous "
-    "de ce qu'une broche de l'ESP8266 peut fournir. Les boutons sont câblés entre la broche et la masse et lus avec "
-    "la résistance de tirage interne (<code>INPUT_PULLUP</code>) : un appui donne un niveau bas. Le firmware "
-    "applique un anti-rebond de 40 ms. Enfin, aucune broche n'est reliée à VIN ou au 5 V : c'est l'erreur la plus "
-    "fréquente qui détruit ces cartes."
+    "Chaque LED est protégée par une résistance (100 Ω à 1 kΩ). Avec une tension de sortie de 3,3 V et une chute "
+    "d'environ 2 V dans la LED, le courant vaut au plus (3,3 − 2) / 100 ≈ 13 mA, sous la limite d'une broche de "
+    "l'ESP8266. Le bouton est câblé entre la broche et la masse et lu avec la résistance de tirage interne "
+    "(<code>INPUT_PULLUP</code>) : un appui donne un niveau bas, avec un anti-rebond de 40 ms.",
+    "Le HC-SR04 doit être alimenté en 5 V (broche VIN, qui vient de l'USB) : en 3,3 V il ne répond pas, ce qui nous "
+    "a d'abord donné des mesures de « 0 cm ». Sa sortie ECHO vaut alors 5 V, trop pour une entrée de l'ESP8266 ; la "
+    "résistance de 1 kΩ en série limite le courant à environ 1 mA, absorbé par la diode de protection de la broche. "
+    "Le rail rouge, inutilisé par ailleurs, sert seulement à relier ECHO et cette résistance. Enfin, D3 et D4 "
+    "restent libres : une charge sur ces broches empêche la carte de démarrer."
 ))
 A(h2("4.5", "Simulation Wokwi"))
 A(P(
@@ -467,18 +503,21 @@ A(h1(6, "Couche traitement"))
 A(h2("6.1", "Règles de décision"))
 A(P(
     "Les règles du cahier des charges ont été adaptées à une station fixe. La confirmation se fait maintenant sur "
-    "les images de la caméra au lieu des mesures de distance de l'ultrason, mais le principe reste le même : ne pas "
-    "réagir à une seule mesure isolée."
+    "les images de la caméra ; l'ultrason, revenu comme barrière fixe, a sa propre confirmation (cinq mesures de "
+    "suite). Le principe reste le même : ne pas réagir à une seule mesure isolée."
 ))
 A(table(
     ["Règle", "Exécutée par", "Condition", "Action"],
-    [["1. Confirmation", "station", "≥ 3 détections YOLO espacées de moins de 0,6 s", "la présence est confirmée"],
+    [["1. Confirmation", "station", "≥ 7 détections YOLO consécutives (≈ 1,3 s), écart < 1 s", "la présence est confirmée"],
      ["2. Armement", "station", "le système doit être armé", "publie <code>event detect</code>, LED présence fixe"],
      ["4. Perte", "station", "rien vu pendant 1,5 s", "publie <code>event clear</code>"],
      ["5. Alarme", "Node-RED", "objet de la liste surveillée, système armé, visage non reconnu, une seule alarme par détection",
       "publie <code>alert</code> niveau <i>alarm</i> ; sinon simple information dans l'historique"],
      ["6. Nuit", "station + PC", "luminosité du téléphone < 30 %", "<code>night:true</code>, le PC allume la torche"],
-     ["Fin d'alarme", "station", "30 s écoulées, bouton FLASH ou commande « couper »", "arrêt de l'alarme, <code>event alarm_off</code>"]],
+     ["7. Intrusion", "station + Node-RED", "HC-SR04 : objet < 80 cm et 20 cm plus près que la scène vide pendant 0,5 s, système armé",
+      "alarme locale immédiate, <code>event intrusion</code> ; Node-RED publie <code>alert</code> niveau <i>alarm</i> (aussi pour <code>tamper</code>)"],
+     ["Fin d'alarme", "station", "bouton, touche FLASH ou commande « couper » (pas d'arrêt automatique)",
+      "arrêt de l'alarme, <code>event alarm_off</code>, nouvelles alarmes ignorées 60 s"]],
     "règles de décision"))
 A(P(
     "La règle 3 du cahier (suivi de la cible par le servomoteur) n'a plus de sens sans tourelle ; elle est remplacée "
@@ -575,8 +614,13 @@ A(P(
     "reçu. Les mêmes actions sont possibles sur la station avec le bouton ARM et la touche FLASH.",
     "Lorsqu'une alerte de niveau <i>alarm</i> arrive, un bandeau rouge apparaît en haut de la page avec la "
     "description de l'objet et un bouton pour couper l'alarme, et l'alarme est ajoutée à l'historique avec la "
-    "capture. Le service Python contient aussi l'envoi d'une alerte Telegram (photo + description) aux membres du "
-    "groupe. Cette fonction est codée, mais le bot n'était pas encore configuré lors de nos essais.",
+    "capture.",
+    "Chaque alarme est aussi envoyée sur <b>Telegram</b> par le bot <i>@solarsense_g5_alarm_bot</i>, uniquement aux "
+    "conversations des membres enregistrés (<code>TELEGRAM_CHAT_IDS</code>). Pour une alarme décidée par l'IA, le "
+    "message contient la capture analysée et sa description ; pour une intrusion détectée par l'ultrason, le service "
+    "prend une image fraîche de chaque caméra active et les envoie en un seul album. Un délai de 30 s entre deux "
+    "messages évite d'inonder les téléphones. Le script <code>vision/telegram_setup.py</code> configure le bot "
+    "(il détecte les membres qui ont appuyé sur START) et envoie une alerte de test.",
 ))
 
 # ---------- 8. Tests
@@ -585,7 +629,8 @@ A(h2("8.1", "Conditions de test"))
 A(P(
     "Les essais ont été faits sur un ordinateur portable sans carte graphique (Intel Core i5-10310U) qui héberge "
     "Mosquitto, Node-RED et InfluxDB dans Docker, ainsi que le service d'IA et le tableau de bord. La station "
-    "ESP8266 était alimentée par le port USB du PC et connectée au point d'accès d'un téléphone. Selon les essais, "
+    "ESP8266 était alimentée par le port USB du PC et connectée soit au point d'accès d'un téléphone, soit à une box "
+    "domestique (essais des 8, 9 et 10 décembre). Selon les essais, "
     "la caméra était le smartphone, la webcam du PC ou une caméra simulée qui fait passer un intrus devant "
     "l'objectif à intervalles réguliers."
 ))
@@ -602,14 +647,22 @@ A(table(
       "« [alarm] ON » sur la station, LED en alternance", "Réussi"],
      ["T5", "Couper l'alarme à distance", "fin de l'alarme", "« alarm off (remote command) »", "Réussi"],
      ["T6", "Appui sur la touche FLASH", "alarme coupée", "appuis reconnus (3 pendant l'essai)", "Réussi"],
-     ["T7", "Appui sur le bouton ARM (D7)", "bascule armé / désarmé", "aucun appui reçu par la station", "Échec"],
+     ["T7", "Appui sur le bouton ARM (D7)", "bascule armé / désarmé", "7/12 : aucun appui (fil sur D3) ; 9/12 après recâblage : reconnu", "Réussi (2ᵉ essai)"],
      ["T8", "Connexion TLS (8883) sur le point d'accès du téléphone", "connexion au broker du PC",
       "échec : clients isolés par le point d'accès ; contourné par le broker public", "Contourné"],
      ["T9", "Chaîne complète avec la caméra simulée", "détection → identification → alarme → tableau de bord",
-      "alarme affichée et enregistrée dans InfluxDB", "Réussi"]],
-    "scénarios de test sur le montage réel (7 décembre 2026)", cls="small"))
+      "alarme affichée et enregistrée dans InfluxDB", "Réussi"],
+     ["T10", "Connexion TLS directe sur une box domestique", "connexion au broker du PC sur 8883",
+      "connectée en quelques secondes (8 et 10/12), après ajout du nom DNS au certificat", "Réussi"],
+     ["T11", "Mesure du HC-SR04 face à un mur", "distance stable",
+      "« 0 cm » tant que VCC était mal branché ; puis 208 à 210 cm, stable", "Réussi"],
+     ["T12", "Événement intrusion → règle 7", "Node-RED publie une alerte <i>alarm</i>",
+      "alerte reçue avec « something 42 cm in front of the station »", "Réussi"],
+     ["T13", "Alerte Telegram de test", "message avec photo sur le téléphone", "reçue par le membre enregistré", "Réussi"],
+     ["T14", "Buzzer passif", "sirène audible", "à peine audible entre D8 et GND ; audible en push-pull D8/D5", "Réussi (après modification)"]],
+    "scénarios de test sur le montage réel (7 au 10 décembre 2026)", cls="small"))
 A(P(
-    "L'échec du test T7 vient du montage et non du programme : la station a bien reconnu les appuis sur la touche "
+    "Le premier échec du test T7 venait du montage et non du programme : la station a bien reconnu les appuis sur la touche "
     "FLASH, qui est lue de la même façon. Les appuis sur le bouton de la breadboard étaient d'ailleurs reconnus "
     "comme des appuis sur FLASH, ce qui laisse penser que le fil était branché sur D3 au lieu de D7."
 ))
@@ -638,8 +691,10 @@ A(table(
     [["Décision après détection", "< 1 s", "0,37 s (médiane)", "Oui"],
      ["Identification IA locale", "< 5 s", "≈ 0,2 s (légère) ; ≈ 30 s (LLM)", "Oui avec l'identification légère"],
      ["Vidéo", "≥ 10 images/s", "≈ 12 images/s", "Oui"],
-     ["Fausses alertes", "confirmation sur plusieurs mesures", "3 détections en 0,6 s", "Oui"],
-     ["Communication sécurisée", "identifiants + TLS", "TLS sur réseau local ; broker public sans TLS pour les tests", "Partiellement"],
+     ["Fausses alertes", "confirmation sur plusieurs mesures", "7 détections (≈ 1,3 s) ; ultrason : 5 mesures", "Oui"],
+     ["Au moins 2 capteurs de natures différentes", "2", "caméra, ultrason, lumière, son", "Oui"],
+     ["Alerte à distance", "notification", "Telegram avec photo, en quelques secondes", "Oui"],
+     ["Communication sécurisée", "identifiants + TLS", "TLS sur box domestique ; broker public sans TLS seulement sur un point d'accès qui isole", "Oui (sauf point d'accès isolant)"],
      ["Évaluation de l'IA", "≈ 40 images", "6 images", "Non (à compléter)"]],
     "bilan des exigences"))
 A(h2("8.5", "Limites"))
@@ -649,7 +704,8 @@ A(UL(
     "aucune photo de membre n'était enregistrée lors des essais : toutes les personnes étaient donc « inconnues » ;",
     "le point d'accès du téléphone isole les appareils, ce qui nous a obligés à passer par un broker public non chiffré ;",
     "l'ESP8266 n'a pas de capteur tactile : la détection de manipulation n'existe que dans la version ESP32 ;",
-    "l'alerte Telegram n'a pas été configurée.",
+    "le HC-SR04 ne mesure que dans un cône étroit (≈ 15°) : c'est une barrière, pas une surveillance de toute la pièce ;",
+    "le buzzer passif reste modeste même en push-pull ; un buzzer actif 5 V serait plus fort.",
 ))
 
 # ---------- 9. Sécurité
@@ -696,7 +752,7 @@ A(P("Les améliorations que nous envisageons :"))
 A(UL(
     "terminer l'évaluation sur 40 images et comparer deux tailles de modèle, comme prévu ;",
     "ajouter un capteur PIR à la station, pour une vraie seconde confirmation indépendante de la caméra ;",
-    "configurer le bot Telegram et enregistrer les visages des membres du groupe ;",
+    "enregistrer les visages des membres du groupe et ajouter des commandes au bot Telegram (armer, désarmer, photo) ;",
     "utiliser un routeur dédié pour garder le chiffrement TLS de bout en bout ;",
     "remonter la tourelle avec un nouveau servomoteur pour suivre la cible ;",
     "faire tourner l'IA sur une carte dédiée (Raspberry Pi 5 avec accélérateur, Jetson) et alimenter la station "

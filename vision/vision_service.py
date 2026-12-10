@@ -334,8 +334,12 @@ def render_jpeg(cam: Camera) -> bytes | None:
     return jpg.tobytes() if ok else None
 
 
-# classes that can start a detection (things that move: people, animals, a phone showing one)
-TARGETS = {"person", "cat", "dog", "bird", "horse", "sheep", "cow", "bear", "teddy bear", "cell phone"}
+# classes that can start a detection: only people and pets (fewer false alarms than the old
+# list with "cell phone", "teddy bear", "bird", farm animals …)
+TARGETS = {"person", "cat", "dog", "cell phone"}   # cell phone: a picture of a pet/person on a phone
+# (a phone alone never alarms: Node-RED's watch list needs "a phone showing a dog/cat/person")
+MIN_CONF = {"person": 0.55, "cat": 0.40, "dog": 0.40, "cell phone": 0.45}   # how sure YOLO must be
+YOLO_CONF = min(MIN_CONF.values())
 
 
 def detect_loop(args, client, s, stop: threading.Event) -> None:
@@ -367,11 +371,11 @@ def detect_loop(args, client, s, stop: threading.Event) -> None:
                     torch.set_num_threads(max(1, (os.cpu_count() or 4) // 4))
                     model = YOLO(args.yolo)
                     print(f"[yolo] model {args.yolo} loaded")
-                res = model.predict(frame, imgsz=args.imgsz, conf=0.35, verbose=False)[0]
+                res = model.predict(frame, imgsz=args.imgsz, conf=YOLO_CONF, verbose=False)[0]
                 for b in res.boxes:
                     conf = float(b.conf[0])
                     label = res.names[int(b.cls[0])]
-                    if label not in TARGETS:    # only things that move (people, animals, a phone showing one)
+                    if label not in TARGETS or conf < MIN_CONF[label]:   # people, pets, a phone showing one
                         continue
                     if best is None or conf > best[1]:
                         x1, y1, x2, y2 = (int(v) for v in b.xyxy[0])
@@ -600,29 +604,63 @@ def identify(args, client, s, event: dict) -> None:
 # ---------------------------------------------------------------------------
 # Telegram (alerts decided by Node-RED rule 5)
 # ---------------------------------------------------------------------------
+TELEGRAM_COOLDOWN_S = float(os.environ.get("TELEGRAM_COOLDOWN_S", "30"))   # at most 1 message per 30 s
+_tg_last = [0.0]
+
+
+def alert_photos(alert: dict) -> list:
+    """Photos for a Telegram alarm: [(caption-name, jpeg bytes), ...].
+    Camera alarm -> the snapshot the AI analysed; ultrasonic / tamper alarm -> a fresh frame of every live camera."""
+    snap = alert.get("snapshot")
+    if snap and (SNAP_DIR / snap).exists():
+        return [("", (SNAP_DIR / snap).read_bytes())]
+    photos = []
+    with ST.lock:
+        cams = list(ST.cams.values())
+    for cam in cams:
+        if cam.info()["live"]:
+            jpg = render_jpeg(cam)
+            if jpg:
+                photos.append((cam.name, jpg))
+    return photos[:10]                      # Telegram albums hold at most 10 photos
+
+
 def send_telegram(alert: dict) -> None:
     token = os.environ.get("TELEGRAM_TOKEN", "")
     chats = [c.strip() for c in os.environ.get("TELEGRAM_CHAT_IDS", "").split(",") if c.strip()]
     if not token or not chats:
         print("[telegram] not configured (TELEGRAM_TOKEN / TELEGRAM_CHAT_IDS) – skipped")
         return
-    zones = {"left": "left side", "center": "centre", "right": "right side"}
-    caption = (f"🚨 SolarSense: {alert.get('label', '?')} detected ({zones.get(alert.get('zone'), 'camera')})"
+    now = time.time()
+    if now - _tg_last[0] < TELEGRAM_COOLDOWN_S:
+        print(f"[telegram] skipped: last message less than {TELEGRAM_COOLDOWN_S:.0f} s ago")
+        return
+    _tg_last[0] = now
+    zones = {"left": "left side", "center": "centre", "right": "right side", "station": "at the station"}
+    title = {"intrusion": "INTRUSION", "tamper": "TAMPERING"}.get(alert.get("label"), f"{alert.get('label', '?')} detected")
+    caption = (f"🚨 SolarSense: {title} ({zones.get(alert.get('zone'), 'camera')})"
                f"\n{alert.get('desc', '')}\n{datetime.now():%d/%m %H:%M:%S}")
-    snap = ST.latest_snapshot
+    photos = alert_photos(alert)
+    api = f"https://api.telegram.org/bot{token}"
     for chat in chats:                     # only the group members' chat IDs (cahier §8)
         try:
-            if snap and snap.exists():
-                with open(snap, "rb") as f:
-                    requests.post(f"https://api.telegram.org/bot{token}/sendPhoto",
-                                  data={"chat_id": chat, "caption": caption},
-                                  files={"photo": f}, timeout=15)
-            else:
-                requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                              data={"chat_id": chat, "text": caption}, timeout=15)
+            if len(photos) > 1:            # several cameras -> one album, caption on the first photo
+                media = [{"type": "photo", "media": f"attach://p{i}",
+                          **({"caption": caption} if i == 0 else {"caption": name})}
+                         for i, (name, _) in enumerate(photos)]
+                files = {f"p{i}": (f"p{i}.jpg", jpg, "image/jpeg") for i, (_, jpg) in enumerate(photos)}
+                r = requests.post(f"{api}/sendMediaGroup", data={"chat_id": chat, "media": json.dumps(media)},
+                                  files=files, timeout=20)
+            elif photos:
+                r = requests.post(f"{api}/sendPhoto", data={"chat_id": chat, "caption": caption},
+                                  files={"photo": ("alarm.jpg", photos[0][1], "image/jpeg")}, timeout=20)
+            else:                          # no camera live: text only
+                r = requests.post(f"{api}/sendMessage", data={"chat_id": chat, "text": caption}, timeout=15)
+            if not r.ok:
+                print(f"[telegram] chat {chat}: HTTP {r.status_code} {r.text[:120]}")
         except requests.RequestException as e:
             print(f"[telegram] failed: {e}")
-    print(f"[telegram] alert sent to {len(chats)} chat(s)")
+    print(f"[telegram] alert sent to {len(chats)} chat(s) with {len(photos)} photo(s)")
 
 
 # ---------------------------------------------------------------------------

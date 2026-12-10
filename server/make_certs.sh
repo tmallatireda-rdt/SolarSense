@@ -12,7 +12,8 @@ if [ ! -f ca.key ]; then
   echo "new CA created – paste ca.crt into secrets.h"
 fi
 openssl req -new -nodes -keyout server.key -out server.csr -subj "/CN=$IP" 2>/dev/null
-printf "subjectAltName=IP:%s,IP:127.0.0.1,DNS:localhost,DNS:mosquitto" "$IP" > san.ext
+# DNS:<IP> too: the ESP8266 (BearSSL) only matches the host against DNS names, never IP entries
+printf "subjectAltName=IP:%s,DNS:%s,IP:127.0.0.1,DNS:localhost,DNS:mosquitto" "$IP" "$IP" > san.ext
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 365 -extfile san.ext 2>/dev/null
 chmod 644 server.key
 echo "server certificate issued for $IP (MQTT_HOST for the ESP32)"

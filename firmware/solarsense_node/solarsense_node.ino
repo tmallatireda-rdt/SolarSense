@@ -12,6 +12,8 @@
  *   rule 5  Node-RED decides the alarm             -> red LED blinks (alert topic)
  *   rule 6  phone light < 30 % = night             -> "night":true, the PC turns the torch on
  *   + tamper: touching the wire on GPIO 4          -> event "tamper" (+ alarm if armed)
+ *   + HC-SR04 tripwire: something comes closer than the learned background for 0.5 s
+ *                                                  -> event "intrusion" (+ alarm if armed)
  *
  *   Wiring (all LEDs through 220 Ω to GND, buttons between the pin and GND):
  *     GPIO 27  green LED  "ARMED"    on = armed and watching
@@ -25,8 +27,15 @@
  *                                    No buzzer? Nothing to wire: the dashboard beeps instead.
  *
  *   ESP8266 board (NodeMCU) instead of an ESP32 – same behaviour, other pins, no touch sensor:
- *     D1 "armed" LED · D2 "presence" LED · D5 red LED (optional: during an alarm D1 + D2 blink in turn) · D6 buzzer (optional) · D4 on-board LED
+ *     D1 green "armed" LED · D2 yellow "presence" LED · RX red "alarm" LED · D4 on-board LED
+ *     Passive buzzer BETWEEN D8 and D5 ("push-pull": the two pins switch in opposite directions,
+ *     the buzzer gets +3.3 V / -3.3 V = twice the swing of one pin against GND = much louder).
+ *     RX is used as an output: the serial port only transmits (logs still work, uploads too).
  *     D7 button "ARM" (to GND) · FLASH button (D3) = "ALARM OFF"
+ *     HC-SR04: VCC -> VIN (5 V) · GND -> G · TRIG -> D0 · ECHO -> D6 through a divider
+ *              (ECHO -> 470 Ω -> D6, D6 -> 1 kΩ -> GND: 5 V becomes 3.4 V)
+ *   ESP32: HC-SR04 TRIG GPIO 18, ECHO GPIO 19 (same divider: the ESP32 is not 5 V tolerant).
+ *   No HC-SR04 wired? Nothing to change: with no echo the tripwire stays off.
  *
  * MQTT (root "solarsense", "solarsense-g5" in Wokwi):
  *   publishes  <root>/status  2×/s  {"state","obj","label","zone","armed","alarm","light","sound","night","src"}
@@ -39,6 +48,7 @@
 #ifdef ESP8266
 #include <ESP8266WiFi.h>               // also builds for an ESP8266 (NodeMCU / Wemos D1 mini)
 #include <time.h>
+#include <core_esp8266_waveform.h>   // phase-locked waveforms (push-pull buzzer)
 #else
 #include <WiFi.h>
 #endif
@@ -87,12 +97,15 @@
 #ifdef ESP8266
 const int PIN_LED_GREEN  = 5;     // D1
 const int PIN_LED_YELLOW = 4;     // D2
-const int PIN_LED_RED    = 14;    // D5
+const int PIN_LED_RED    = 3;     // RX (serial is TX-only on the ESP8266)
 const int PIN_LED_BOARD  = 2;     // D4 (on-board LED, lit when LOW)
 const int PIN_BTN_ARM    = 13;    // D7
 const int PIN_BTN_OFF    = 0;     // D3 = FLASH button on the board
 const int PIN_BTN_BOOT   = 0;
-const int PIN_BUZZER     = 12;    // D6, optional
+const int PIN_BUZZER     = 15;    // D8 \ passive buzzer between these two pins (push-pull)
+const int PIN_BUZZER2    = 14;    // D5 /
+const int PIN_TRIG       = 16;    // D0  HC-SR04 TRIG
+const int PIN_ECHO       = 12;    // D6  HC-SR04 ECHO (through the divider)
 const bool BOARD_LED_ON  = LOW;
 #else
 const int PIN_LED_GREEN  = 27;
@@ -104,25 +117,39 @@ const int PIN_BTN_OFF    = 33;
 const int PIN_BTN_BOOT   = 0;
 const int PIN_TOUCH      = 4;     // T0
 const int PIN_BUZZER     = 14;    // optional (active or passive buzzer)
+const int PIN_BUZZER2    = -1;    // ESP32: buzzer between GPIO 14 and GND
+const int PIN_TRIG       = 18;    // HC-SR04 TRIG
+const int PIN_ECHO       = 19;    // HC-SR04 ECHO (through the divider)
 const bool BOARD_LED_ON  = HIGH;
 #endif
 
-// Alarm also shown on the D1 + D2 LEDs (they blink in turn) – useful with only 2 LEDs.
+// Alarm also shown on the D1 + D2 LEDs (they blink in turn) – only useful without a red LED.
 #ifndef ALARM_ON_ALL_LEDS
-#define ALARM_ON_ALL_LEDS 1
+#define ALARM_ON_ALL_LEDS 0
 #endif
 
 // ---------------------------------------------------------------------------
 // Parameters (cahier §6, adapted to a fixed camera)
 // ---------------------------------------------------------------------------
-const int   CONFIRM_DETECTIONS   = 3;      // rule 1: several consecutive frames
-const unsigned long SEEN_GAP_MS  = 600;    // two detections further apart = not consecutive
+const int   CONFIRM_DETECTIONS   = 7;      // rule 1: ~1.3 s of consecutive detections (5 per second)
+const unsigned long SEEN_GAP_MS  = 1000;   // tolerates one missed frame; further apart = not consecutive
 const unsigned long CLEAR_TIMEOUT_MS = 1500;   // rule 4
-const unsigned long ALARM_TIMEOUT_MS = 30000;
+const unsigned long ALARM_TIMEOUT_MS = 0;       // 0 = the alarm keeps flashing until stopped by hand
+const unsigned long ALARM_SNOOZE_MS  = 60000;   // after a stop by hand, ignore new alarms for 60 s
 const unsigned long STATUS_PERIOD_MS = 500;    // 2 status messages per second
 const unsigned long SENSORS_VALID_MS = 5000;   // phone light/sound considered fresh
 const int   NIGHT_LIGHT_PCT      = 30;
 const float ZONE_EDGE            = 0.17;   // |dx| > 0.17 of the image width = left/right zone
+
+// HC-SR04 tripwire. At start-up the station measures the empty scene (wall, door...).
+// Something closer than min(ULTRA_TRIP_CM, background - ULTRA_MARGIN_CM) for
+// ULTRA_CONFIRM readings in a row = intrusion.
+const unsigned long ULTRA_PERIOD_MS = 100;    // 10 measurements per second
+const float ULTRA_TRIP_CM          = 80;      // never further than this
+const float ULTRA_MARGIN_CM        = 20;      // at least this much closer than the background
+const int   ULTRA_CONFIRM          = 5;       // 0.5 s in a row
+const unsigned long ULTRA_REARM_MS = 5000;    // at most one intrusion event every 5 s
+const float NO_ECHO_CM             = 400;
 
 // ---------------------------------------------------------------------------
 // State
@@ -155,6 +182,13 @@ unsigned long sensorsMs = 0;
 
 unsigned long lastStatusMs = 0;
 int   touchBase = 0;              // 0 = touch sensor disabled
+
+// HC-SR04
+float distCm = NO_ECHO_CM;        // last measurement (NO_ECHO_CM = nothing in range)
+float tripCm = 0;                 // 0 = tripwire disabled
+int   ultraNear = 0;              // consecutive "too close" readings
+bool  ultraOn = false;            // something is in front of the sensor right now
+unsigned long lastUltraMs = 0, lastIntrusionMs = 0;
 unsigned long lastTamperMs = 0;
 
 // ---------------------------------------------------------------------------
@@ -185,7 +219,9 @@ void publishStatus() {
   if (soundDb >= 0) doc["sound"] = roundf(soundDb);
   doc["night"] = night();
   doc["src"]   = "phone";            // tells the PC: detections come from the camera
-  char buf[220];
+  if (distCm < NO_ECHO_CM) doc["dist"] = roundf(distCm);
+  doc["near"]  = ultraOn;
+  char buf[260];
   size_t n = serializeJson(doc, buf);
   mqtt.publish(tStatus.c_str(), (const uint8_t *)buf, n, false);
 }
@@ -205,8 +241,14 @@ void publishEvent(const char *type, bool withTarget = false) {
   Serial.printf("[event] %s\n", buf);
 }
 
+unsigned long snoozeUntilMs = 0;
+
 void startAlarm(const char *why) {
   if (!armed) return;
+  if (snoozeUntilMs && (long)(millis() - snoozeUntilMs) < 0) {
+    Serial.printf("[alarm] ignored (%s): stopped by hand less than %lu s ago\n", why, ALARM_SNOOZE_MS / 1000);
+    return;
+  }
   alarmOn = true;
   alarmSinceMs = millis();
   Serial.printf("[alarm] ON – %s\n", why);
@@ -285,6 +327,11 @@ void connectMqtt() {
 #else
   String id = "solarsense-node-" + String((uint32_t)ESP.getEfuseMac(), HEX);
 #endif
+#if MQTT_USE_TLS && defined(ESP8266)
+  // NTP keeps retrying in the background: as soon as the real time is known, use it for the
+  // certificate check (the build-date fallback can be earlier than a freshly issued certificate).
+  if (time(nullptr) > 1700000000) net.setX509Time(time(nullptr));
+#endif
   bool ok = strlen(MQTT_USER) > 0 ? mqtt.connect(id.c_str(), MQTT_USER, MQTT_PASS)
                                   : mqtt.connect(id.c_str());
   if (ok) {
@@ -296,6 +343,10 @@ void connectMqtt() {
     publishEvent("ready");
   } else {
     Serial.printf("MQTT failed, rc=%d – retrying\n", mqtt.state());
+#if MQTT_USE_TLS && defined(ESP8266)
+    char err[80];
+    if (net.getLastSSLError(err, sizeof err)) Serial.printf("  TLS: %s\n", err);
+#endif
   }
 }
 
@@ -317,12 +368,22 @@ void readInputs() {
   static bool pArm = false, pOff = false, pBoot = false;
   static unsigned long tArm = 0, tOff = 0, tBoot = 0;
   if (pressed(PIN_BTN_ARM, pArm, tArm)) {
-    Serial.println("[button] ARM / DISARM");
-    setArmed(!armed);
+    if (alarmOn) {                       // during an alarm the button stops it (station stays armed)
+      Serial.println("[button] ALARM OFF");
+      publishEvent("alarm_off");
+      stopAlarm("button");
+      snoozeUntilMs = millis() + ALARM_SNOOZE_MS;
+    } else {
+      Serial.println("[button] ARM / DISARM");
+      setArmed(!armed);
+    }
   }
   if (pressed(PIN_BTN_OFF, pOff, tOff) | pressed(PIN_BTN_BOOT, pBoot, tBoot)) {
     Serial.println("[button] ALARM OFF");
-    if (alarmOn) publishEvent("alarm_off");
+    if (alarmOn) {
+      publishEvent("alarm_off");
+      snoozeUntilMs = millis() + ALARM_SNOOZE_MS;
+    }
     stopAlarm("button");
   }
 
@@ -340,6 +401,59 @@ void readInputs() {
     }
   }
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// HC-SR04: one measurement, in cm (NO_ECHO_CM if nothing within 4 m / no sensor)
+// ---------------------------------------------------------------------------
+float readDistanceCm() {
+  digitalWrite(PIN_TRIG, LOW);
+  delayMicroseconds(3);
+  digitalWrite(PIN_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(PIN_TRIG, LOW);
+  unsigned long us = pulseIn(PIN_ECHO, HIGH, 25000UL);   // 25 ms ≈ 4 m
+  if (us == 0) return NO_ECHO_CM;
+  float cm = us * 0.0343f / 2.0f;
+  return (cm < 2 || cm > NO_ECHO_CM) ? NO_ECHO_CM : cm;
+}
+
+// Learn the empty scene: median of 7 readings.
+void calibrateUltrasonic() {
+  float v[7];
+  for (int i = 0; i < 7; i++) { v[i] = readDistanceCm(); delay(60); }
+  for (int i = 1; i < 7; i++) for (int j = i; j > 0 && v[j] < v[j - 1]; j--) { float t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+  float bg = v[3];
+  tripCm = min(ULTRA_TRIP_CM, bg - ULTRA_MARGIN_CM);
+  if (bg >= NO_ECHO_CM) tripCm = ULTRA_TRIP_CM;            // open space (or no sensor wired)
+  if (tripCm < 10) tripCm = 0;                             // background too close: tripwire off
+  Serial.printf("HC-SR04: background %.0f cm -> %s", bg, tripCm ? "intrusion closer than " : "tripwire disabled");
+  if (tripCm) Serial.printf("%.0f cm", tripCm);
+  Serial.println();
+}
+
+void checkUltrasonic() {
+  unsigned long now = millis();
+  if (now - lastUltraMs < ULTRA_PERIOD_MS) return;
+  lastUltraMs = now;
+  distCm = readDistanceCm();
+  bool close = tripCm > 0 && distCm < tripCm;
+  ultraNear = close ? ultraNear + 1 : 0;
+  ultraOn = ultraNear >= ULTRA_CONFIRM;
+  if (ultraNear == ULTRA_CONFIRM && now - lastIntrusionMs > ULTRA_REARM_MS) {
+    lastIntrusionMs = now;
+    Serial.printf("[ultrasonic] something at %.0f cm\n", distCm);
+    JsonDocument doc;
+    doc["type"]  = "intrusion";
+    doc["label"] = "ultrasonic";
+    doc["dist"]  = roundf(distCm);
+    doc["armed"] = armed;
+    doc["night"] = night();
+    char buf[160];
+    size_t n = serializeJson(doc, buf);
+    mqtt.publish(tEvent.c_str(), (const uint8_t *)buf, n, false);
+    startAlarm("ultrasonic");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -364,7 +478,7 @@ void decide() {
 
 void updateLeds() {
   unsigned long now = millis();
-  if (alarmOn && now - alarmSinceMs > ALARM_TIMEOUT_MS) stopAlarm("timeout");
+  if (ALARM_TIMEOUT_MS && alarmOn && now - alarmSinceMs > ALARM_TIMEOUT_MS) stopAlarm("timeout");
   bool fast = (now / 150) % 2, slow = (now / 400) % 2;
   digitalWrite(PIN_LED_RED, alarmOn && fast);
   digitalWrite(PIN_LED_BOARD, (alarmOn && fast) ? BOARD_LED_ON : !BOARD_LED_ON);
@@ -375,26 +489,52 @@ void updateLeds() {
   } else
 #endif
   {
-    digitalWrite(PIN_LED_YELLOW, state == ST_DETECTED ? HIGH : (seenNow() && slow));
+    digitalWrite(PIN_LED_YELLOW, state == ST_DETECTED || seenNow() || ultraOn);   // steady: only an alarm flashes
     digitalWrite(PIN_LED_GREEN, armed && !alarmOn);
   }
   updateBuzzer(alarmOn, fast);
 }
 
-// Two-tone siren on the optional buzzer, in step with the red LED.
+// Buzzer. ESP8266: push-pull between D8 and D5 – the second pin plays the same note half a period
+// later (phase-locked waveform generator), so the two pins are always opposite.
+const int SIREN_HZ_HIGH = 3000, SIREN_HZ_LOW = 2200;   // small passive buzzers are loudest around 2.5–4 kHz
+
+void buzz(int hz) {
+#ifdef ESP8266
+  stopWaveform(PIN_BUZZER); stopWaveform(PIN_BUZZER2);
+  digitalWrite(PIN_BUZZER, LOW); digitalWrite(PIN_BUZZER2, LOW);
+  if (hz <= 0) return;
+  uint32_t half = 500000UL / hz;
+  startWaveform(PIN_BUZZER, half, half);
+  startWaveform(PIN_BUZZER2, half, half, 0, PIN_BUZZER, half);   // same note, opposite phase
+#else
+  if (hz > 0) tone(PIN_BUZZER, hz); else noTone(PIN_BUZZER);
+#endif
+}
+
+// Two-tone siren during the alarm, in step with the red LED.
 void updateBuzzer(bool on, bool high) {
   static int current = 0;
-  int want = on ? (high ? 2200 : 1500) : 0;
+  int want = on ? (high ? SIREN_HZ_HIGH : SIREN_HZ_LOW) : 0;
   if (want == current) return;
   current = want;
-  if (want) tone(PIN_BUZZER, want); else noTone(PIN_BUZZER);
+  buzz(want);
 }
 
 // ---------------------------------------------------------------------------
 void setup() {
+#ifdef ESP8266
+  Serial.begin(115200, SERIAL_8N1, SERIAL_TX_ONLY);   // RX pin = red LED
+  enablePhaseLockedWaveform();                        // lets the buzzer's 2 pins stay in opposite phase
+  pinMode(PIN_BUZZER2, OUTPUT);
+#else
   Serial.begin(115200);
+#endif
+  pinMode(PIN_BUZZER, OUTPUT);
   for (int p : {PIN_LED_GREEN, PIN_LED_YELLOW, PIN_LED_RED, PIN_LED_BOARD}) pinMode(p, OUTPUT);
   for (int p : {PIN_BTN_ARM, PIN_BTN_OFF, PIN_BTN_BOOT}) pinMode(p, INPUT_PULLUP);
+  pinMode(PIN_TRIG, OUTPUT);
+  pinMode(PIN_ECHO, INPUT);
 
   // touch baseline (nothing touching). A very low value means no touch support
   // (e.g. in the Wokwi simulator): the touch sensor is then disabled.
@@ -415,7 +555,8 @@ void setup() {
 
   // LED test at start-up: green, yellow, red
   for (int p : {PIN_LED_GREEN, PIN_LED_YELLOW, PIN_LED_RED}) { digitalWrite(p, HIGH); delay(250); digitalWrite(p, LOW); }
-  tone(PIN_BUZZER, 2000, 120);      // short beep at start-up (if a buzzer is wired)
+  buzz(SIREN_HZ_HIGH); delay(150); buzz(0);   // short beep at start-up
+  calibrateUltrasonic();            // keep the area in front of the sensor empty at start-up
 
   connectWifi();
 #if MQTT_USE_TLS
@@ -428,9 +569,11 @@ void setup() {
   for (int i = 0; i < 40 && time(nullptr) < 1700000000; i++) delay(250);
   if (time(nullptr) < 1700000000) {
     struct tm b = {};
-    strptime(__DATE__, "%b %d %Y", &b);
+    // build date AND time (not midnight): a certificate issued earlier the same day must
+    // already count as valid. Reflash after re-issuing the broker certificate.
+    strptime(__DATE__ " " __TIME__, "%b %d %Y %H:%M:%S", &b);
     net.setX509Time(mktime(&b));
-    Serial.println("No NTP time: using the build date for TLS");
+    Serial.println("No NTP time: using the build time for TLS");
   }
 #else
   net.setCACert(MQTT_CA_CERT);
@@ -448,6 +591,7 @@ void loop() {
   connectMqtt();
   mqtt.loop();
   readInputs();
+  checkUltrasonic();
   decide();
 
   unsigned long now = millis();

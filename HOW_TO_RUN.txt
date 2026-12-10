@@ -13,7 +13,7 @@ All commands are run from the project folder:
 
   PC (Linux)   : Docker (Mosquitto + Node-RED + InfluxDB)
                  + Python service (cameras, YOLO, AI, dashboard on port 5000)
-  ESP8266      : the detection station (LEDs, ARM button, FLASH button)
+  ESP8266      : the detection station (LEDs, button, HC-SR04 sensor, buzzer)
   Phone        : the camera, with the "IP Webcam" app (optional)
 
   The PC, the board and the phone must be on the same Wi-Fi.
@@ -52,101 +52,122 @@ All commands are run from the project folder:
 
 
 ------------------------------------------------------------------
-3. NORMAL RUN - REAL ESP8266 STATION
+3. CONNECT THE ESP8266 TO A WI-FI  (once per network)
 ------------------------------------------------------------------
 
-  1) Plug the ESP8266 into the PC (USB). The program is already on it.
-     At start-up the LEDs flash one after the other, then the "armed"
-     LED (D1) stays on.
+  The PC and the board must be on the SAME 2.4 GHz Wi-Fi. Put the PC on
+  it first, plug the board in (USB), then ONE command:
 
-  2) Start everything on the PC (pick ONE line):
+       firmware/esp_wifi.sh "WiFi name"
 
-       SOURCE=sim ./run_wokwi.sh                              simulated camera
-       SOURCE=http://<phone-ip>:8080/video ./run_wokwi.sh     phone camera
-       ./run_wokwi.sh                                         laptop webcam
+  (the password is read from the PC's saved Wi-Fi; or give it:
+   firmware/esp_wifi.sh "WiFi name" "password")
 
-     Do NOT add BRIDGE=0: the board currently talks through the public
-     broker, and the bridge copies its messages to our server.
+  It re-issues the broker certificate if the PC's IP changed, writes the
+  settings, flashes SolarSense and shows the board's log. Success ends with:
+       Wi-Fi OK -> MQTT connected -> [event] ready -> ">> CONNECTED"
 
-  3) Open the dashboard: http://localhost:5000  (login admin / DASH_PASS)
+  Phone hotspot that isolates devices (e.g. the S24) -> "MQTT failed":
+       firmware/esp_wifi.sh --public "WiFi name"
+  and then always start the server WITH the bridge (step 4, last line).
+
+  Each network is kept as firmware/solarsense_node/secrets_<mode>_<wifi>.h.bak.
+  Networks already done: LB_ADSL_XARG, ADSL_inwi_2.4G_9B3F, S24 (public).
+
+
+------------------------------------------------------------------
+4. NORMAL RUN - REAL ESP8266 STATION
+------------------------------------------------------------------
+
+  1) Plug the ESP8266 in (USB or any USB charger). It connects by itself.
+     Start-up: green -> yellow -> red flash once, then green stays on.
+     Keep the space in front of the HC-SR04 empty for 2 s (it measures the room).
+
+  2) Start the server side on the PC (pick ONE line):
+
+       BRIDGE=0 SOURCE=none ./run_wokwi.sh     cameras saved in the dashboard (usual)
+       BRIDGE=0 ./run_wokwi.sh                 + laptop webcam
+       SOURCE=none ./run_wokwi.sh              board in --public mode (hotspot): bridge ON
+
+  3) Dashboard: http://localhost:5000  (login admin / DASH_PASS in server/.env)
      From a phone on the same Wi-Fi: http://<pc-ip>:5000
+     Add phone cameras under the video (IP Webcam app: <phone-ip>:8080).
 
-  4) Stop: Ctrl+C in the terminal (the Docker containers keep running,
-     that is normal).
+  4) Stop: Ctrl+C (the Docker containers keep running, that is normal).
+     Stop Docker too:  docker stop solarsense-mosquitto solarsense-nodered solarsense-influxdb
 
-  Other services (on the PC only):
-     Node-RED  http://localhost:1880   (admin / NODERED_ADMIN_PASS)
-     InfluxDB  http://localhost:8086
-
-
-------------------------------------------------------------------
-4. USING THE STATION
-------------------------------------------------------------------
-
-  LED D1 (white/green) on ............ armed
-  LED D2 (yellow) blinking ........... something is seen
-  LED D2 on .......................... detection confirmed
-  D1 + D2 blinking in turn ........... ALARM (also the red LED on D5 if wired)
-  Small blue LED blinking long ....... no Wi-Fi
-
-  ARM button (D7) .................... arm / disarm
-  FLASH button (on the board) ........ stop the alarm
-  Dashboard buttons .................. Arm / Disarm / Stop the alarm
-
-  The alarm stops by itself after 30 s.
-  With SOURCE=sim the camera always "sees" someone: disarm to stop the alarms.
-
-  Phone camera: open IP Webcam, scroll down, "Start server", and read the
-  address at the bottom of the screen (e.g. 192.168.1.23:8080).
-  More cameras can be added from the dashboard, under the video.
+  Other services: Node-RED http://localhost:1880 · InfluxDB http://localhost:8086
 
 
 ------------------------------------------------------------------
-5. WIRING
+5. USING THE STATION
 ------------------------------------------------------------------
 
-  See docs/SolarSense_ESP8266_Wiring.pdf (drawing + hole-by-hole table).
+  Green LED (D1) on ................... armed
+  Yellow LED (D2) on .................. something seen (camera or HC-SR04)
+  Red LED (RX) flashing + siren ....... ALARM (keeps going until stopped)
+  Small blue LED blinking ............. no Wi-Fi yet
 
-     D1 -> 220 ohm -> LED long leg ; short leg -> GND
-     D2 -> 220 ohm -> LED long leg ; short leg -> GND
-     D5 -> 220 ohm -> red LED (optional)
-     D7 -> button -> GND (use two diagonal legs of the button)
-     D6 -> buzzer + (optional), buzzer - -> GND
+  Button (D7) ......................... arm / disarm; during an alarm = alarm off
+                                        (then no new alarm for 60 s)
+  FLASH button on the board ........... alarm off
+  Dashboard buttons ................... Arm / Disarm / Stop the alarm
 
-  Unplug USB before changing wires. Never connect VIN / 5V / 3V3 to a pin.
-
-
-------------------------------------------------------------------
-6. FLASHING THE BOARD AGAIN (only if the code changes)
-------------------------------------------------------------------
-
-  1) Wi-Fi settings (writes firmware/solarsense_node/secrets.h):
-
-       ./firmware/make_secrets.sh --public "WiFi name" "WiFi password"
-
-     (--public = public broker + bridge; works on a phone hotspot.
-      Without --public = our broker over TLS, needs a normal router.)
-
-  2) Compile and upload:
-
-       cd firmware/solarsense_node
-       arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 --upload -p /dev/ttyUSB0 .
-       cd ../..
-
-     Arduino IDE instead: board "NodeMCU 1.0 (ESP-12E Module)", port
-     /dev/ttyUSB0, libraries PubSubClient + ArduinoJson.
-
-  3) Check it: Serial Monitor at 115200 baud should show
-       Wi-Fi OK -> MQTT connected -> [event] ready
-
-  ESP32 board instead: same sketch, board "ESP32 Dev Module"
-  (fqbn esp32:esp32:esp32). If the upload hangs on "Connecting...",
-  run ./firmware/flash_manual.sh and hold BOOT, tap EN, release BOOT.
-  Quick board test: firmware/board_test/board_test.ino
+  What raises an alarm (only when armed):
+    - camera: an unknown person / an animal seen for ~1.3 s (AI decides, Node-RED rule 5)
+    - HC-SR04: something closer than 80 cm (and 20 cm closer than the room) for 0.5 s (rule 7)
+  Every alarm goes to Telegram with the photo (see 7).
 
 
 ------------------------------------------------------------------
-7. WOKWI (simulated station)
+6. WIRING
+------------------------------------------------------------------
+
+  docs/SolarSense_ESP8266_Wiring_Full.pdf         board IN the breadboard (male–male wires)
+  docs/SolarSense_ESP8266_Wiring_FemaleMale.pdf   board NEXT to the breadboard (female–male)
+  docs/sensor_buzzer_test.html, docs/buzzer_loud_test.html   small test set-ups
+
+     D1 green · D2 yellow · RX red   (each through a 100 ohm–1 kohm resistor to GND)
+     D7 button -> GND
+     HC-SR04: VCC -> VIN (5 V) · GND -> G · TRIG -> D0 · ECHO -> 1 kohm -> D6
+     Buzzer: D8 -> 100 ohm -> one leg, other leg -> D5 ("push-pull", loud). Nothing to G.
+       The red LED moved to RX for this (serial still works for logs and flashing).
+
+  Unplug USB before changing wires. Never connect VIN / 3V3 to G. Keep D3, D4 free.
+
+
+------------------------------------------------------------------
+7. TELEGRAM ALARMS
+------------------------------------------------------------------
+
+  Bot: @solarsense_g5_alarm_bot (token + chats are in server/.env).
+
+  Add a person: they open https://t.me/solarsense_g5_alarm_bot and press START, then
+       .venv/bin/python vision/telegram_setup.py <TOKEN>     (within 2 minutes)
+  Send a test alarm with a photo:
+       .venv/bin/python vision/telegram_setup.py --test
+  Real alarms are sent by the dashboard service (step 4) – restart it after
+  changing server/.env. At most one message every 30 s (TELEGRAM_COOLDOWN_S).
+
+
+------------------------------------------------------------------
+8. FLASHING OTHER PROGRAMS (tests)
+------------------------------------------------------------------
+
+       arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 -u -p /dev/ttyUSB0 firmware/<folder>
+
+     firmware/solarsense_node       the real station (or: firmware/esp_wifi.sh "WiFi")
+     firmware/sensor_buzzer_test    HC-SR04 + buzzer: beeps faster as a hand comes closer
+     firmware/buzzer_test           buzzer alone on D8/D5 (tone + steady)
+     firmware/buzzer_loud_test      buzzer between D8 and D5, pitch sweep
+
+  See what the board prints (Ctrl+C to quit):
+       arduino-cli monitor -p /dev/ttyUSB0 -c baudrate=115200
+
+  After a test, put SolarSense back:  firmware/esp_wifi.sh "WiFi name"
+
+------------------------------------------------------------------
+9. WOKWI (simulated station)
 ------------------------------------------------------------------
 
   1) On wokwi.com, new ESP32 project.
@@ -156,16 +177,25 @@ All commands are run from the project folder:
 
 
 ------------------------------------------------------------------
-8. PROBLEMS
+10. PROBLEMS
 ------------------------------------------------------------------
 
   Dashboard says "HORS LIGNE / OFFLINE"
-     -> the board is unplugged, has no Wi-Fi, or the bridge is not running
-        (did you add BRIDGE=0 by mistake?).
+     -> the board is unplugged or on another Wi-Fi: firmware/esp_wifi.sh "WiFi name"
+        (board in --public mode? then start run_wokwi.sh WITHOUT BRIDGE=0).
 
   The PC changed network (new IP address)
-     -> server/make_certs.sh && docker restart solarsense-mosquitto
-        then redo step 6 (make_secrets.sh) if you use TLS mode.
+     -> firmware/esp_wifi.sh "new WiFi name"   (does the certificate + flashing)
+
+  Board log says "MQTT failed, rc=-2"
+     -> Docker not running, or the hotspot isolates devices: use --public.
+
+  HC-SR04 says "no echo" / "0 cm"
+     -> VCC must be on VIN (not 3V3), GND connected, TRIG/ECHO not swapped.
+
+  No Telegram message
+     -> was the station armed? dashboard service restarted after the setup?
+        sim/logs/vision.log shows "[telegram] …" lines.
 
   "Port 1883 is used by the offline simulation"
      -> stop ./run_sim.sh first (Ctrl+C in its terminal).
@@ -182,7 +212,7 @@ All commands are run from the project folder:
 
 
 ------------------------------------------------------------------
-9. REPORT AND DOCUMENTS
+11. REPORT AND DOCUMENTS
 ------------------------------------------------------------------
 
   docs/PFM_IoT_Groupe5.pdf             project report
