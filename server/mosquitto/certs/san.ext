@@ -1,1 +1,1 @@
-subjectAltName=IP:192.168.11.162,DNS:192.168.11.162,IP:127.0.0.1,DNS:localhost,DNS:mosquitto
+subjectAltName=IP:192.168.1.19,DNS:192.168.1.19,IP:127.0.0.1,DNS:localhost,DNS:mosquitto

@@ -642,6 +642,7 @@ def send_telegram(alert: dict) -> None:
                f"\n{alert.get('desc', '')}\n{datetime.now():%d/%m %H:%M:%S}")
     photos = alert_photos(alert)
     api = f"https://api.telegram.org/bot{token}"
+    keys = json.dumps(TG_KEYBOARD)
     for chat in chats:                     # only the group members' chat IDs (cahier §8)
         try:
             if len(photos) > 1:            # several cameras -> one album, caption on the first photo
@@ -651,16 +652,123 @@ def send_telegram(alert: dict) -> None:
                 files = {f"p{i}": (f"p{i}.jpg", jpg, "image/jpeg") for i, (_, jpg) in enumerate(photos)}
                 r = requests.post(f"{api}/sendMediaGroup", data={"chat_id": chat, "media": json.dumps(media)},
                                   files=files, timeout=20)
+                if r.ok:                   # an album cannot carry buttons: send them right after it
+                    r = requests.post(f"{api}/sendMessage", data={"chat_id": chat, "reply_markup": keys,
+                                      "text": "Control the station:"}, timeout=15)
             elif photos:
-                r = requests.post(f"{api}/sendPhoto", data={"chat_id": chat, "caption": caption},
+                r = requests.post(f"{api}/sendPhoto", data={"chat_id": chat, "caption": caption, "reply_markup": keys},
                                   files={"photo": ("alarm.jpg", photos[0][1], "image/jpeg")}, timeout=20)
             else:                          # no camera live: text only
-                r = requests.post(f"{api}/sendMessage", data={"chat_id": chat, "text": caption}, timeout=15)
+                r = requests.post(f"{api}/sendMessage", data={"chat_id": chat, "text": caption, "reply_markup": keys},
+                                  timeout=15)
             if not r.ok:
                 print(f"[telegram] chat {chat}: HTTP {r.status_code} {r.text[:120]}")
         except requests.RequestException as e:
             print(f"[telegram] failed: {e}")
     print(f"[telegram] alert sent to {len(chats)} chat(s) with {len(photos)} photo(s)")
+
+
+# Buttons under every alarm + /stop /arm /disarm /status. Commands go to the station on the "cmd" topic with
+# the MQTT account "app" (the only one the ACL lets publish commands); the station's confirmation is sent back.
+TG_KEYBOARD = {"inline_keyboard": [[{"text": "🔕 Stop the alarm", "callback_data": "off"}],
+                                   [{"text": "🔓 Disarm", "callback_data": "disarm"},
+                                    {"text": "🔒 Arm", "callback_data": "arm"}]]}
+TG_CMDS = {"off": ({"alarm": "off"}, "alarm_off", "🔕 Alarm stopped"),
+           "disarm": ({"armed": False}, "disarmed", "🔓 Station disarmed"),
+           "arm": ({"armed": True}, "armed", "🔒 Station armed")}
+_tg_pending = {}        # station event type -> (chat id, who, time) waiting for the station's confirmation
+
+
+def tg_confirm(event_type: str) -> None:
+    """Called for every station event: tells Telegram when a command sent from Telegram was applied."""
+    pend = _tg_pending.pop(event_type, None)
+    token = os.environ.get("TELEGRAM_TOKEN", "")
+    if pend and token and time.time() - pend[2] < 15:
+        text = TG_CMDS[{v[1]: k for k, v in TG_CMDS.items()}[event_type]][2]
+        try:
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                          data={"chat_id": pend[0], "text": f"✅ {text} (by {pend[1]}) – confirmed by the station"}, timeout=15)
+        except requests.RequestException:
+            pass
+
+
+def start_telegram_bot(args, s) -> None:
+    token = os.environ.get("TELEGRAM_TOKEN", "")
+    chats = {c.strip() for c in os.environ.get("TELEGRAM_CHAT_IDS", "").split(",") if c.strip()}
+    if not token or not chats:
+        return
+    api = f"https://api.telegram.org/bot{token}"
+    cmd = make_client(load_settings(args.profile, role="app"), "telegram")
+    cmd.connect_async(s.host, s.port, keepalive=30)
+    cmd.loop_start()
+
+    def say(chat, text, keys=False):
+        data = {"chat_id": chat, "text": text}
+        if keys:
+            data["reply_markup"] = json.dumps(TG_KEYBOARD)
+        requests.post(f"{api}/sendMessage", data=data, timeout=15)
+
+    def status_text():
+        with ST.lock:
+            st = dict(ST.station or {})
+        if not st:
+            return "📡 No news from the station (unplugged or offline?)"
+        dist = f" · sensor {st['dist']} cm" if "dist" in st else ""
+        return (f"📡 Station: {'🔒 armed' if st.get('armed') else '🔓 disarmed'} · "
+                f"{'🚨 ALARM' if st.get('alarm') else 'no alarm'} · {st.get('state', '?')}{dist}")
+
+    def run(key, chat, who):
+        payload, confirm, _ = TG_CMDS[key]
+        publish_json(cmd, s.topic("cmd"), payload, qos=1)
+        _tg_pending[confirm] = (chat, who, time.time())
+        print(f"[telegram] {who}: {key} -> cmd {payload}")
+
+    def loop():
+        offset = None
+        try:                               # skip what was sent while the service was off
+            old = requests.get(f"{api}/getUpdates", params={"offset": -1}, timeout=15).json().get("result", [])
+            offset = old[-1]["update_id"] + 1 if old else None
+        except (requests.RequestException, ValueError):
+            pass
+        print("[telegram] bot listening for buttons and /stop /arm /disarm /status")
+        while True:
+            try:
+                res = requests.get(f"{api}/getUpdates", params={"offset": offset, "timeout": 30,
+                                   "allowed_updates": json.dumps(["message", "callback_query"])}, timeout=40).json()
+            except (requests.RequestException, ValueError):
+                time.sleep(5)
+                continue
+            for up in res.get("result", []):
+                offset = up["update_id"] + 1
+                try:
+                    if "callback_query" in up:
+                        q = up["callback_query"]
+                        chat, who = str(q["message"]["chat"]["id"]), q["from"].get("first_name", "?")
+                        if chat not in chats:
+                            requests.post(f"{api}/answerCallbackQuery", data={"callback_query_id": q["id"], "text": "Not allowed"}, timeout=15)
+                            continue
+                        key = q.get("data", "")
+                        if key in TG_CMDS:
+                            run(key, chat, who)
+                        requests.post(f"{api}/answerCallbackQuery",
+                                      data={"callback_query_id": q["id"], "text": "Sent to the station…"}, timeout=15)
+                    elif "message" in up:
+                        m = up["message"]
+                        chat, who = str(m["chat"]["id"]), m.get("from", {}).get("first_name", "?")
+                        text = (m.get("text") or "").split("@")[0].strip().lower()
+                        if chat not in chats:
+                            say(chat, "⛔ This bot only answers the SolarSense group members.")
+                            continue
+                        key = {"/stop": "off", "/off": "off", "/arm": "arm", "/disarm": "disarm"}.get(text)
+                        if key:
+                            run(key, chat, who)
+                            say(chat, "Sent to the station…")
+                        else:              # /status, /start or anything else: state + buttons
+                            say(chat, status_text(), keys=True)
+                except (requests.RequestException, KeyError) as e:
+                    print(f"[telegram] update failed: {e}")
+
+    threading.Thread(target=loop, daemon=True).start()
 
 
 # ---------------------------------------------------------------------------
@@ -689,6 +797,8 @@ def start_mqtt(args, s):
         with ST.lock:
             ST.history.appendleft(rec)
         if kind == "event":
+            if doc.get("type") in ("alarm_off", "armed", "disarmed"):
+                threading.Thread(target=tg_confirm, args=(doc["type"],), daemon=True).start()
             if doc.get("type") == "detect":
                 doc["detect_id"] = int(time.time() * 1000)   # ties the AI result to this detection
                 with ST.lock:
@@ -887,6 +997,7 @@ def main() -> None:
     stop = STOP
     ST.phone = args.phone
     client = start_mqtt(args, s)
+    start_telegram_bot(args, s)
     if cv2 is not None:
         src = args.source
         START_SOURCE = "" if src == "none" else (src if Path(src).is_file() else normalize_source(src))

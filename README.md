@@ -119,6 +119,10 @@ Each client has its own user and per-topic ACL (`server/mosquitto/config/acl`); 
 .venv/bin/python vision/enroll_face.py <Name>           # a known face never raises the alarm
 ```
 
+Every alarm message has buttons **Stop the alarm · Disarm · Arm**; the bot also understands `/stop`, `/arm`,
+`/disarm` and `/status`. It answers only the registered chats and publishes the command with the `app` MQTT account;
+the station's confirmation is sent back to the chat.
+
 ## Wokwi
 
 Create an ESP32 project on wokwi.com, paste `firmware/solarsense_node/solarsense_node.ino` and `diagram.json`,

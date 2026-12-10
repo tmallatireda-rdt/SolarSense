@@ -135,6 +135,7 @@ const int   CONFIRM_DETECTIONS   = 7;      // rule 1: ~1.3 s of consecutive dete
 const unsigned long SEEN_GAP_MS  = 1000;   // tolerates one missed frame; further apart = not consecutive
 const unsigned long CLEAR_TIMEOUT_MS = 1500;   // rule 4
 const unsigned long ALARM_TIMEOUT_MS = 0;       // 0 = the alarm keeps flashing until stopped by hand
+const unsigned long SIREN_MS = 15000;          // the siren sounds 15 s per alarm (the red LED keeps flashing)
 const unsigned long ALARM_SNOOZE_MS  = 60000;   // after a stop by hand, ignore new alarms for 60 s
 const unsigned long STATUS_PERIOD_MS = 500;    // 2 status messages per second
 const unsigned long SENSORS_VALID_MS = 5000;   // phone light/sound considered fresh
@@ -437,6 +438,11 @@ void checkUltrasonic() {
   if (now - lastUltraMs < ULTRA_PERIOD_MS) return;
   lastUltraMs = now;
   distCm = readDistanceCm();
+  static unsigned long lastPrintMs = 0;
+  if (now - lastPrintMs > 3000) {             // distance in the log every 3 s (400 = no echo)
+    lastPrintMs = now;
+    Serial.printf("[ultrasonic] %.0f cm\n", distCm);
+  }
   bool close = tripCm > 0 && distCm < tripCm;
   ultraNear = close ? ultraNear + 1 : 0;
   ultraOn = ultraNear >= ULTRA_CONFIRM;
@@ -492,7 +498,7 @@ void updateLeds() {
     digitalWrite(PIN_LED_YELLOW, state == ST_DETECTED || seenNow() || ultraOn);   // steady: only an alarm flashes
     digitalWrite(PIN_LED_GREEN, armed && !alarmOn);
   }
-  updateBuzzer(alarmOn, fast);
+  updateBuzzer(alarmOn && now - alarmSinceMs < SIREN_MS, fast);
 }
 
 // Buzzer. ESP8266: push-pull between D8 and D5 – the second pin plays the same note half a period

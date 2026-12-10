@@ -74,7 +74,7 @@
 
   const $ = (id) => document.getElementById(id);
   const state = {
-    connected: false, armed: null, alarm: false, light: null, sound: null,
+    connected: false, armed: null, alarm: false, light: null, sound: null, dist: null, near: false,
     station: null, lastStatus: 0, detections: 0, alarms: 0, lastDetect: null,
     lastVision: null, history: [],
   };
@@ -131,6 +131,8 @@
       state.armed = m.armed;
       state.light = m.light ?? null;
       state.sound = m.sound ?? null;
+      state.dist = m.dist ?? null;      // HC-SR04, cm (absent = no echo / no sensor)
+      state.near = !!m.near;
       state.alarm = !!m.alarm;
       if (state.alarm && $('alarm-banner').hidden) {     // page opened during an alarm
         if (!$('alarm-text').textContent) $('alarm-text').textContent = m.label || '';
@@ -183,6 +185,7 @@
       badge('b-light', (night ? t('night') + ' ' : '☀ ') + state.light + ' %', night ? 'warn' : '');
     }
     if (state.sound !== null) badge('b-sound', '🔊 ' + state.sound + ' dB', state.sound > 70 ? 'warn' : '');
+    badge('b-dist', '📏 ' + (state.dist !== null ? state.dist + ' cm' : '–'), state.near ? 'warn' : '');
   }
   function renderStation() {
     const m = state.station || {};
