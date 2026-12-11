@@ -2,107 +2,162 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SolarSense – Détection</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f17">
+  <title>SolarSense – Tableau de bord</title>
   <link rel="icon" href="solarsense_shield_radar_logo.png">
   <link rel="stylesheet" href="style.css">
-  <!-- MQTT.js 5.10.1, bundled so the dashboard works on a LAN without internet -->
+  <!-- MQTT.js 5.10.1, bundled so the dashboard works on a LAN / hotspot without internet -->
   <script src="vendor/mqtt.min.js"></script>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <img class="logo" src="solarsense_shield_radar_logo.png" alt="">
-      <div>
-        <h1>SolarSense</h1>
-        <small data-i18n="subtitle">Station de détection d'intrusion · Groupe 5</small>
-      </div>
-    </div>
-    <div class="badges">
-      <span id="b-conn" class="badge off">MQTT…</span>
-      <span id="b-armed" class="badge">–</span>
-      <span id="b-light" class="badge">☀ –</span>
-      <span id="b-sound" class="badge">🔊 –</span>
-      <span id="b-dist" class="badge" title="HC-SR04">📏 –</span>
-      <button id="lang" class="lang" title="Français / English">EN</button>
+  <div class="blob b1" aria-hidden="true"></div>
+  <div class="blob b2" aria-hidden="true"></div>
+
+  <!-- full-width alarm banner (shown while an alarm is on) -->
+  <div id="alarm-banner" class="alarm-banner" role="alert" hidden>
+    <span class="ab-icon" data-icon="bell"></span>
+    <div class="ab-text"><b data-i18n="alarm">ALARME</b> <span id="alarm-text"></span></div>
+    <button type="button" class="btn-stop small" data-stop><span data-i18n="alarm_off">Couper l'alarme</span></button>
+  </div>
+
+  <header class="topbar">
+    <a class="brand" href="#dash">
+      <img src="solarsense_shield_radar_logo.png" alt="">
+      <span><b>SolarSense</b><small data-i18n="subtitle">Sécurité de la maison · Groupe 5</small></span>
+    </a>
+    <nav class="pillnav" aria-label="sections">
+      <a href="#dash" data-i18n="nav_dash">Tableau de bord</a>
+      <a href="#cams" data-i18n="nav_cams">Caméras</a>
+      <a href="#hist" data-i18n="nav_hist">Historique</a>
+    </nav>
+    <div class="top-right">
+      <span id="mqtt-pill" class="pill conn off"><i></i><span id="mqtt-text">MQTT…</span></span>
+      <button id="lang" type="button" class="pill lang-btn" title="Français / English">EN</button>
     </div>
   </header>
 
-  <div id="alarm-banner" hidden>🚨 <span data-i18n="alarm">ALARME</span> : <span id="alarm-text"></span>
-    <button data-cmd='{"alarm":"off"}' data-i18n="alarm_off">Couper l'alarme</button>
-  </div>
+  <main class="layout">
+    <!-- ============ hero: system state + controls ============ -->
+    <section id="dash" class="card hero offline">
+      <div class="hero-top">
+        <div class="hero-state">
+          <div class="eyebrow" data-i18n="system">État du système</div>
+          <h1 id="state-title">–</h1>
+          <p id="state-sub">–</p>
+        </div>
+        <div class="leds" aria-label="LEDs">
+          <div class="led green" id="led-green"><i></i><span data-i18n="led_armed">Armé</span></div>
+          <div class="led yellow" id="led-yellow"><i></i><span data-i18n="led_presence">Présence</span></div>
+          <div class="led red" id="led-red"><i></i><span data-i18n="led_alarm">Alarme</span></div>
+        </div>
+      </div>
+      <div class="hero-controls">
+        <div class="seg" role="group">
+          <button type="button" id="btn-arm" class="seg-btn" data-cmd='{"armed":true}'><span data-icon="shield"></span><span data-i18n="arm">Armer</span></button>
+          <button type="button" id="btn-disarm" class="seg-btn" data-cmd='{"armed":false}'><span data-icon="off"></span><span data-i18n="disarm">Désarmer</span></button>
+        </div>
+        <button type="button" id="btn-stop" class="btn-stop" data-stop><span data-icon="bell"></span><span data-i18n="alarm_off">Couper l'alarme</span></button>
+      </div>
+      <p id="cmd-msg" class="cmd-msg" aria-live="polite"></p>
+    </section>
 
-  <main>
-    <section class="card station-card">
-      <h2><span data-i18n="area">Zone surveillée</span> <small id="station-info">–</small></h2>
+    <div class="col-main">
+      <!-- ============ live cameras ============ -->
+      <section id="cams" class="card cams-card">
+        <div class="card-head">
+          <h2 data-i18n="video">Caméras en direct</h2>
+          <span id="cam-count" class="chip">–</span>
+        </div>
+        <div id="cam-grid" class="cam-grid" data-count="0"></div>
+        <div id="cam-empty" class="empty"><span data-icon="camera"></span><span id="cam-empty-text" data-i18n="cam_none">Aucune caméra – ajoutez-en une avec son adresse IP</span></div>
+        <form id="cam-form" class="cam-form" hidden autocomplete="off">
+          <label for="cam-ip" data-i18n="cam_label">Ajouter une caméra</label>
+          <div class="cam-row">
+            <input id="cam-ip" type="text" inputmode="url" spellcheck="false" placeholder="192.168.1.23:8080" required>
+            <input id="cam-name" type="text" spellcheck="false" maxlength="40" data-i18n-ph="cam_name_ph" placeholder="Nom (optionnel)">
+            <button type="submit" class="btn primary" data-i18n="cam_add">Ajouter</button>
+            <button type="button" id="cam-webcam" class="btn" data-i18n="cam_webcam">Webcam PC</button>
+          </div>
+          <div id="cam-status" class="cam-status" aria-live="polite"></div>
+        </form>
+      </section>
 
-      <div id="state" class="state watch">
-        <div class="state-dot"></div>
+      <!-- ============ live detections ============ -->
+      <section class="card det-card">
+        <div class="card-head">
+          <h2 data-i18n="det">Détections en direct</h2>
+          <span class="chip quiet" data-i18n="dist_note">distance au capteur</span>
+        </div>
+        <ul id="det-live" class="rows"></ul>
+        <div id="det-empty" class="empty small" data-i18n="det_none">Rien en vue pour l'instant</div>
+        <h3 class="sub-head" id="recent-head" hidden data-i18n="recent">Récents</h3>
+        <ul id="det-recent" class="rows dim"></ul>
+      </section>
+    </div>
+
+    <div class="col-side">
+      <!-- ============ distance door <-> person ============ -->
+      <section id="dist-card" class="card dist-card none">
+        <div class="card-head">
+          <h2 data-i18n="dist_title">Distance porte ↔ personne</h2>
+          <span class="chip quiet">HC-SR04</span>
+        </div>
+        <div class="big"><b id="dist-num">—</b><small>cm</small></div>
+        <p id="dist-sub" class="muted">–</p>
+        <div class="track">
+          <span class="door" data-icon="door"></span>
+          <div class="rail">
+            <div class="fill" id="dist-fill"></div>
+            <div class="trip" id="dist-trip"><span data-i18n="trip">seuil d'alarme</span></div>
+            <span class="person" id="dist-person" data-icon="person"></span>
+          </div>
+        </div>
+        <div class="scale"><span>0</span><span id="trip-label">80 cm</span><span id="scale-max">250 cm</span></div>
+      </section>
+
+      <!-- ============ small stats ============ -->
+      <section class="card stats-card">
+        <div class="stats">
+          <div class="stat"><span data-icon="eye"></span><small data-i18n="t_detect">Détections</small><b id="n-detect">0</b></div>
+          <div class="stat"><span data-icon="bell"></span><small data-i18n="t_alarms">Alarmes</small><b id="n-alarm">0</b></div>
+          <div class="stat"><span data-icon="clock"></span><small data-i18n="t_last">Dernière détection</small><b id="last-detect">–</b></div>
+          <div class="stat"><span id="light-icon" data-icon="sun"></span><small data-i18n="t_light">Lumière</small><b><span id="light">–</span><em>%</em></b></div>
+          <div class="stat"><span data-icon="sound"></span><small data-i18n="t_sound">Son</small><b><span id="sound">–</span><em>dB</em></b></div>
+          <div class="stat"><span data-icon="bolt"></span><small data-i18n="t_latency">Latence IA</small><b><span id="latency">–</span><em>s</em></b></div>
+        </div>
+      </section>
+
+      <!-- ============ open on phone ============ -->
+      <section class="card phone-card">
+        <span class="phone-icon" data-icon="phone"></span>
         <div>
-          <div id="state-title" class="state-title">–</div>
-          <div id="state-sub" class="state-sub">–</div>
+          <small data-i18n="phone_title">Ouvrir sur un téléphone</small>
+          <b id="phone-url">–</b>
+          <p id="phone-hint" class="muted" data-i18n="phone_hint">Même réseau Wi-Fi que le PC</p>
         </div>
-      </div>
+      </section>
+    </div>
 
-      <div class="zones" aria-label="zones">
-        <div class="zone" id="z-left"><span data-i18n="z_left">Gauche</span><b></b></div>
-        <div class="zone" id="z-center"><span data-i18n="z_center">Centre</span><b></b></div>
-        <div class="zone" id="z-right"><span data-i18n="z_right">Droite</span><b></b></div>
+    <!-- ============ history ============ -->
+    <section id="hist" class="card hist-card">
+      <div class="card-head">
+        <h2 data-i18n="history">Historique</h2>
+        <span id="hist-count" class="chip">0</span>
       </div>
-
-      <div class="tiles">
-        <div class="tile"><small data-i18n="t_detect">Détections (session)</small><b id="n-detect">0</b></div>
-        <div class="tile"><small data-i18n="t_alarms">Alarmes (session)</small><b id="n-alarm">0</b></div>
-        <div class="tile"><small data-i18n="t_last">Dernière détection</small><b id="last-detect">–</b></div>
-      </div>
-
-      <div class="controls">
-        <button class="ok" data-cmd='{"armed":true}' data-i18n="arm">Armer</button>
-        <button class="warn" data-cmd='{"armed":false}' data-i18n="disarm">Désarmer</button>
-        <button class="danger" data-cmd='{"alarm":"off"}' data-i18n="alarm_off">Couper l'alarme</button>
-      </div>
-    </section>
-
-    <section class="card video-card">
-      <h2 data-i18n="video">Vidéo en direct</h2>
-      <div id="cam-grid" class="cam-grid">
-        <div class="video-wrap" id="video-placeholder-wrap">
-          <div id="video-placeholder" data-i18n="video_none">Vidéo disponible quand le tableau de bord est servi par le service vision (port 5000).</div>
-        </div>
-      </div>
-      <form id="cam-form" class="cam-form" hidden autocomplete="off">
-        <label for="cam-ip" data-i18n="cam_label">Ajouter une caméra (adresse IP)</label>
-        <div class="cam-row">
-          <input id="cam-ip" class="cam-ip" type="text" inputmode="decimal" spellcheck="false" placeholder="192.168.1.23:8080" required>
-          <input id="cam-name" class="cam-name" type="text" spellcheck="false" maxlength="40" data-i18n-ph="cam_name_ph" placeholder="Nom (optionnel)">
-          <button type="submit" class="cam-connect" data-i18n="cam_add">Ajouter</button>
-          <button type="button" id="cam-webcam" class="cam-alt" data-i18n="cam_webcam">Webcam PC</button>
-        </div>
-        <div id="cam-status" class="cam-status muted"></div>
-      </form>
-      <div class="ai">
-        <div class="ai-head">
-          <h3 data-i18n="ai">Identification IA</h3>
-          <span id="ai-latency" class="muted">–</span>
-        </div>
-        <p id="ai-desc" class="ai-desc" data-i18n="ai_wait">En attente d'une détection…</p>
-        <p class="muted">YOLO : <b id="ai-yolo">–</b> · <span data-i18n="conf">confiance</span> <b id="ai-conf">–</b></p>
-        <img id="ai-snap" alt="snapshot" hidden>
-      </div>
-    </section>
-
-    <section class="card history-card">
-      <h2 data-i18n="history">Historique</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th data-i18n="h_time">Heure</th><th data-i18n="h_type">Type</th><th data-i18n="h_detail">Détail</th></tr></thead>
-          <tbody id="history"></tbody>
-        </table>
-      </div>
+      <ul id="history" class="rows hist"></ul>
     </section>
   </main>
 
   <footer id="footer">–</footer>
+
+  <!-- phones: STOP within one thumb while an alarm is on -->
+  <div id="mobile-stop" class="mobile-stop" hidden>
+    <button type="button" class="btn-stop" data-stop><span data-icon="bell"></span><span data-i18n="alarm_off">Couper l'alarme</span></button>
+  </div>
+
+  <dialog id="lightbox"><img id="lightbox-img" alt=""><button type="button" id="lightbox-x" class="btn" aria-label="close">✕</button></dialog>
+
   <script src="app.js"></script>
 </body>
 </html>

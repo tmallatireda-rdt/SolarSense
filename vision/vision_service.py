@@ -26,6 +26,7 @@ import math
 import os
 import random
 import re
+import socket
 import threading
 import time
 from datetime import datetime, timezone
@@ -822,6 +823,16 @@ def start_mqtt(args, s):
 # ---------------------------------------------------------------------------
 # Web server (dashboard)
 # ---------------------------------------------------------------------------
+def lan_ip() -> str:
+    """The laptop's address on the local network (UDP 'connect' only picks the route: nothing is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            u.connect(("8.8.8.8", 80))
+            return u.getsockname()[0]
+    except OSError:
+        return ""
+
+
 def build_app(args, s) -> Flask:
     app = Flask(__name__, static_folder=None)
     dash_user = os.environ.get("DASH_USER", "admin")
@@ -856,7 +867,7 @@ def build_app(args, s) -> Flask:
         app_user = "app" if s.profile == "local" else ""
         app_pass = os.environ.get("MQTT_APP_PASS", "") if app_user else ""
         return jsonify(ws_url=s.ws_url, root=s.root, user=app_user, password=app_pass,
-                       profile=s.profile, video=cv2 is not None)
+                       profile=s.profile, video=cv2 is not None, lan_ip=lan_ip())
 
     @app.route("/api/cameras", methods=["GET", "POST"])
     @protected
